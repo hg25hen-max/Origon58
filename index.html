@@ -83,8 +83,11 @@
         <span class="eyebrow">ORIGON58</span>
         <h1>Cofre protegido</h1>
       </div>
-      <button id="lockButton" class="icon-button" type="button"
-        title="Voltar para a tela de senha" aria-label="Voltar para a tela de senha">🔒</button>
+      <div class="topbar-actions">
+        <button id="settingsButton" class="icon-button settings-gear" type="button" title="Configurações" aria-label="Abrir configurações">⚙️</button>
+        <button id="lockButton" class="icon-button" type="button"
+          title="Bloquear cofre" aria-label="Bloquear cofre">🔒</button>
+      </div>
     </header>
 
     <div class="content">
@@ -114,9 +117,8 @@
       </section>
 
       <section class="panel">
-        <div class="panel-header"><div><span class="eyebrow">SEGURANÇA</span><h2>Proteção de sessão</h2></div></div>
-        <div class="field"><label for="idleTimeoutSelect">Bloquear após inatividade</label><select id="idleTimeoutSelect"><option value="1">1 minuto</option><option value="5" selected>5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></div>
-        <p class="panel-description">O cofre será bloqueado ao retornar de uma aba em segundo plano se o período configurado tiver sido ultrapassado.</p>
+        <div class="panel-header"><div><span class="eyebrow">BACKUP</span><h2>Proteção dos dados</h2></div></div>
+        <p class="panel-description">Exporte um backup criptografado ou restaure um arquivo .OBK existente.</p>
         <button id="exportBackupButton" class="secondary-button" type="button">EXPORTAR BACKUP CRIPTOGRAFADO</button>
         <button id="importBackupButton" class="secondary-button" type="button">RESTAURAR BACKUP</button>
         <input id="backupFileInput" class="hidden" type="file" accept=".obk,application/octet-stream">
@@ -132,6 +134,30 @@
         <button id="clearTemporaryButton" class="secondary-button" type="button">🧹 LIMPAR TEMPORÁRIOS</button>
         <button id="decryptSavedButton" class="secondary-button" type="button">🔓 DESCRIPTOGRAFAR DADO SALVO</button>
         <button id="logoutButton" class="secondary-button" type="button">🔒 VOLTAR PARA A SENHA</button>
+      </section>
+    </div>
+  </section>
+
+  <!-- CONFIGURAÇÕES DO COFRE -->
+  <section id="settingsScreen" class="screen hidden">
+    <header class="topbar">
+      <div><span class="eyebrow">ORIGON58</span><h1>Configurações</h1></div>
+      <button id="backToVaultButton" class="secondary-button" type="button">VOLTAR AO COFRE</button>
+    </header>
+    <div class="content">
+      <section class="panel settings-panel">
+        <span class="eyebrow">SEGURANÇA DE SESSÃO</span>
+        <h2>Tempo de permanência</h2>
+        <p class="panel-description">Escolha por quanto tempo o cofre pode permanecer aberto sem atividade. Ao atingir esse limite, o acesso será bloqueado automaticamente.</p>
+        <div class="field">
+          <label for="idleTimeoutSelect">Bloquear após inatividade</label>
+          <select id="idleTimeoutSelect">
+            <option value="1">1 minuto</option><option value="5">5 minutos</option>
+            <option value="10">10 minutos</option><option value="15">15 minutos</option>
+            <option value="30">30 minutos</option>
+          </select>
+        </div>
+        <p id="idleTimeoutStatus" class="settings-status" role="status">O tempo atual será aplicado enquanto o cofre estiver aberto.</p>
       </section>
     </div>
   </section>
