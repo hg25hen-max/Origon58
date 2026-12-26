@@ -22,6 +22,7 @@
 
 const CONFIG_KEY = "origon58_config_v6";
 const VAULT_KEY = "origon58_vault_v6";
+const SETUP_COMPLETE_KEY = "origon58_setup_complete_v1";
 
 const CONFIG_VERSION = 6;
 const VAULT_VERSION = 6;
@@ -186,7 +187,11 @@ async function initialize() {
 
         const rawConfig = localStorage.getItem(CONFIG_KEY);
         const rawVault = localStorage.getItem(VAULT_KEY);
-        if (rawConfig !== null || rawVault !== null) {
+        const setupComplete = localStorage.getItem(SETUP_COMPLETE_KEY) === "true";
+
+        if (setupComplete && rawConfig !== null && rawVault !== null) {
+            showScreen(loginScreen);
+        } else if (rawConfig !== null || rawVault !== null) {
             forceNewVaultSetup = true;
             showScreen(setupScreen);
             setMessage(setupMessage, "Nova configuração solicitada. O pacote antigo será preservado localmente como recuperação, mas não poderá ser aberto com as novas senhas.", "error");
@@ -396,6 +401,7 @@ async function handleSetup(event) {
             currentVaultData = [];
             throw saveError;
         }
+        localStorage.setItem(SETUP_COMPLETE_KEY, "true");
         forceNewVaultSetup = false;
 
         setupForm.reset();
