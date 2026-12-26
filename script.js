@@ -613,9 +613,11 @@ async function loadEncryptedVault() {
     if (
         !payload ||
         payload.version !== VAULT_VERSION ||
-        !Array.isArray(payload.items)
+        !Array.isArray(payload.items) ||
+        payload.items.length > 10000 ||
+        !payload.items.every(isValidEncItem)
     ) {
-        throw new Error("Dados do cofre inválidos.");
+        throw new Error("Dados do cofre inválidos ou incompatíveis.");
     }
 
     currentVaultData = payload.items;
@@ -812,6 +814,7 @@ async function handleEncryptNewData() {
     }
 
     encryptDataButton.disabled = true;
+    activeOperations++;
 
     try {
         let photo = null;
@@ -865,6 +868,8 @@ async function handleEncryptNewData() {
 
         setMessage(addDataMessage, message, "error");
     } finally {
+        activeOperations = Math.max(0, activeOperations - 1);
+        markActivity();
         encryptDataButton.disabled = false;
     }
 }
