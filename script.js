@@ -437,7 +437,7 @@ async function handleSetup(event) {
         setMessage(setupMessage, "Já existem dados neste navegador. A configuração foi bloqueada para evitar sobrescrita.", "error");
         return;
     }
-    if (hasPreviousVault && !(await confirmApp("Você está criando um NOVO cofre. O pacote antigo será preservado localmente, mas as novas senhas não abrirão os dados antigos. As novas senhas não abrirão os dados antigos. Deseja continuar?", "Criar novo cofre", "CONTINUAR"))) {
+    if (hasPreviousVault && !(await confirmApp("Você está criando um NOVO cofre. O pacote antigo será preservado localmente, mas as novas senhas não abrirão os dados antigos. Deseja continuar?", "Criar novo cofre", "CONTINUAR"))) {
         return;
     }
 
