@@ -93,6 +93,13 @@ const dataCount = document.getElementById("dataCount");
 const clearVaultButton = document.getElementById("clearVaultButton");
 const clearTemporaryButton = document.getElementById("clearTemporaryButton");
 const decryptSavedButton = document.getElementById("decryptSavedButton");
+const decryptItemModal = document.getElementById("decryptItemModal");
+const decryptItemTitle = document.getElementById("decryptItemTitle");
+const decryptItemPassword = document.getElementById("decryptItemPassword");
+const decryptItemMessage = document.getElementById("decryptItemMessage");
+const cancelDecryptItemButton = document.getElementById("cancelDecryptItemButton");
+const confirmDecryptItemButton = document.getElementById("confirmDecryptItemButton");
+let pendingDecryptItemIndex = null;
 
 
 /* =========================================================
@@ -189,7 +196,9 @@ async function initialize() {
         const rawVault = localStorage.getItem(VAULT_KEY);
         const setupComplete = localStorage.getItem(SETUP_COMPLETE_KEY) === "true";
 
-        if (setupComplete && rawConfig !== null && rawVault !== null) {
+        // A presença dos dois pacotes é o critério confiável para reconhecer
+        // um cofre criado. A flag auxiliar não pode forçar uma nova configuração.
+        if (rawConfig !== null && rawVault !== null) {
             showScreen(loginScreen);
         } else if (rawConfig !== null || rawVault !== null) {
             forceNewVaultSetup = true;
@@ -232,6 +241,11 @@ function registerEvents() {
     clearTemporaryButton.addEventListener("click", clearTemporaryState);
 
     decryptSavedButton.addEventListener("click", openDecryptSavedModal);
+    cancelDecryptItemButton.addEventListener("click", closeDecryptItemModal);
+    confirmDecryptItemButton.addEventListener("click", handleDecryptVaultItem);
+    decryptItemPassword.addEventListener("keydown", event => {
+        if (event.key === "Enter") handleDecryptVaultItem();
+    });
     cancelDecryptSavedButton.addEventListener("click", closeDecryptSavedModal);
     confirmDecryptSavedButton.addEventListener("click", handleDecryptSaved);
     registerIdleLock();
@@ -966,24 +980,49 @@ async function deriveItemKey(password, salt, iterations = PBKDF2_ITERATIONS) {
    DESCRIPTOGRAFAR DADO DO COFRE
    ========================================================= */
 
-async function decryptVaultItem(index) {
+function decryptVaultItem(index) {
     const item = currentVaultData[index];
     if (!item) return;
+    pendingDecryptItemIndex = index;
+    decryptItemTitle.textContent = item.title || "Descriptografar dado";
+    decryptItemPassword.value = "";
+    clearMessage(decryptItemMessage);
+    decryptItemModal.classList.remove("hidden");
+    setTimeout(() => decryptItemPassword.focus(), 50);
+}
 
-    const password = window.prompt("Digite a senha deste dado:");
-    if (password === null) return;
+function closeDecryptItemModal() {
+    decryptItemModal.classList.add("hidden");
+    decryptItemPassword.value = "";
+    clearMessage(decryptItemMessage);
+    pendingDecryptItemIndex = null;
+}
 
-    if (!password) {
-        window.alert("Senha não informada.");
+async function handleDecryptVaultItem() {
+    const index = pendingDecryptItemIndex;
+    const item = currentVaultData[index];
+    const password = decryptItemPassword.value;
+    clearMessage(decryptItemMessage);
+    if (!item) {
+        closeDecryptItemModal();
         return;
     }
-
+    if (!password) {
+        setMessage(decryptItemMessage, "Digite a senha deste dado.", "error");
+        return;
+    }
+    confirmDecryptItemButton.disabled = true;
     try {
         const plaintext = await decryptIndividualItem(item, password);
+        closeDecryptItemModal();
         showDecryptedData(item, plaintext);
     } catch (error) {
         console.error("Erro ao descriptografar:", error);
-        window.alert("Senha incorreta ou dado inválido.");
+        setMessage(decryptItemMessage, "Senha incorreta ou dado inválido. Confira a senha e tente novamente.", "error");
+        decryptItemPassword.value = "";
+        decryptItemPassword.focus();
+    } finally {
+        confirmDecryptItemButton.disabled = false;
     }
 }
 
