@@ -465,10 +465,41 @@ function registerEvents() {
 function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
 
-    window.addEventListener("load", () => {
-        navigator.serviceWorker
-            .register("sw.js")
-            .catch(error => console.warn("Service Worker:", error));
+    window.addEventListener("load", async () => {
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        try {
+            const registration = await navigator.serviceWorker.register("sw.js", {
+                updateViaCache: "none"
+            });
+
+            // Solicita uma verificação no servidor sempre que o app abre.
+            await registration.update();
+
+            // Se houver uma versão aguardando ativação, solicita a ativação.
+            if (registration.waiting) {
+                registration.waiting.postMessage({ type: "SKIP_WAITING" });
+            }
+
+            let reloadedForUpdate = false;
+            navigator.serviceWorker.addEventListener("controllerchange", () => {
+                // Evita recarregar na primeira instalação e impede ciclos de reload.
+                if (!hadController || reloadedForUpdate) return;
+                reloadedForUpdate = true;
+                window.location.reload();
+            });
+
+            registration.addEventListener("updatefound", () => {
+                const installing = registration.installing;
+                if (!installing) return;
+                installing.addEventListener("statechange", () => {
+                    if (installing.state === "installed" && navigator.serviceWorker.controller) {
+                        installing.postMessage({ type: "SKIP_WAITING" });
+                    }
+                });
+            });
+        } catch (error) {
+            console.warn("Service Worker: não foi possível verificar atualização.", error);
+        }
     });
 }
 
