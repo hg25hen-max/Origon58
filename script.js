@@ -1480,7 +1480,9 @@ async function exportFullBackup() {
         const payload = { format: "Origon58 Full Vault Backup", version: 1, createdAt: new Date().toISOString(), items: currentVaultData };
         const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, TEXT_ENCODER.encode(JSON.stringify(payload)));
         const backup = { format: "Origon58 Full Vault Backup", version: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: BACKUP_PBKDF2_ITERATIONS, salt: bytesToBase64(salt) }, cipher: { name: "AES-GCM", iv: bytesToBase64(iv) }, aadVersion: 1, ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
-        const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/octet-stream" }));
+        const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/octet-stream" });
+        if (backupBlob.size > MAX_BACKUP_FILE_SIZE) { window.alert("O backup ultrapassa o limite de 25 MB para restauração. Exporte os itens em arquivos .ENC individuais."); return; }
+        const url = URL.createObjectURL(backupBlob);
         const link = document.createElement("a"); link.href = url; link.download = "origon58-backup.obk"; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
         window.alert("Backup criptografado exportado. Guarde o arquivo e a senha separadamente.");
     } catch (error) { console.error("Falha no backup:", error); window.alert("Não foi possível criar o backup."); }
