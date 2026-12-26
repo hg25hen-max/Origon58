@@ -886,3 +886,34 @@ hr {
     animation-iteration-count: 1 !important;
   }
 }
+
+
+/* Diálogos próprios do Origon58 — sem caixas nativas do navegador */
+.app-dialog-overlay {
+  z-index: 10000;
+  background: rgba(0,0,0,.78);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+.app-dialog-box {
+  width: min(100%, 460px);
+  border: 1px solid rgba(255,255,255,.12);
+  background: #17191d;
+  color: #f3f5f7;
+  box-shadow: 0 24px 80px rgba(0,0,0,.55);
+  animation: appDialogIn .18s ease-out;
+}
+.app-dialog-box h2 { margin: 10px 0 12px; }
+.app-dialog-box .modal-description { white-space: pre-line; line-height: 1.6; color: #c4c9d1; }
+.app-dialog-input {
+  width: 100%; box-sizing: border-box; margin: 8px 0 4px; padding: 14px 15px;
+  border: 1px solid #454b55; border-radius: 10px; outline: none;
+  background: #0b0d10; color: #fff; font: inherit;
+}
+.app-dialog-input:focus { border-color: #398ca0; box-shadow: 0 0 0 3px rgba(57,140,160,.16); }
+.app-dialog-actions { margin-top: 24px; }
+.app-dialog-actions button { min-width: 112px; }
+@keyframes appDialogIn {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
