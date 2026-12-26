@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "origon58-cache-v16";
+const CACHE_NAME = "origon58-cache-v17";
 
 const APP_FILES = [
   "./",
