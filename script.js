@@ -275,6 +275,7 @@ const SESSION_DB_NAME = "origon58_session_db_v1";
 const SESSION_STORE_NAME = "session";
 const SESSION_MARKER_KEY = "origon58_session_active_v1";
 const SESSION_SCREEN_KEY = "origon58_session_screen_v1";
+const SESSION_ACTIVITY_KEY = "origon58_session_activity_v1";
 
 function openSessionDatabase() {
     return new Promise((resolve, reject) => {
@@ -330,6 +331,7 @@ async function persistUnlockedSession(screenName = "vault") {
         await writeSessionKey(currentVaultKey, currentVaultSalt);
         sessionStorage.setItem(SESSION_MARKER_KEY, "active");
         sessionStorage.setItem(SESSION_SCREEN_KEY, screenName);
+        sessionStorage.setItem(SESSION_ACTIVITY_KEY, String(Date.now()));
     } catch (error) {
         sessionStorage.removeItem(SESSION_MARKER_KEY);
         sessionStorage.removeItem(SESSION_SCREEN_KEY);
@@ -344,7 +346,8 @@ async function restoreUnlockedSession() {
     }
     try {
         const saved = await readSessionKey();
-        if (!saved || !saved.key || !saved.salt || Date.now() - saved.savedAt > getIdleTimeoutMs()) {
+        const lastActivity = Number(sessionStorage.getItem(SESSION_ACTIVITY_KEY) || saved?.savedAt || 0);
+        if (!saved || !saved.key || !saved.salt || !lastActivity || Date.now() - lastActivity > getIdleTimeoutMs()) {
             await clearPersistedUnlockedSession();
             return false;
         }
@@ -369,6 +372,7 @@ async function restoreUnlockedSession() {
 async function clearPersistedUnlockedSession() {
     sessionStorage.removeItem(SESSION_MARKER_KEY);
     sessionStorage.removeItem(SESSION_SCREEN_KEY);
+    sessionStorage.removeItem(SESSION_ACTIVITY_KEY);
     await deleteSessionKey();
 }
 
@@ -1759,7 +1763,7 @@ function registerIdleLock() {
         else { const elapsed = hiddenAt === null ? 0 : Date.now() - hiddenAt; hiddenAt = null; if (currentVaultKey && elapsed >= getIdleTimeoutMs()) lockVault(); else resetIdleTimer(); }
     });
 }
-function markActivity() { if (!currentVaultKey || document.hidden) return; lastActivityAt = Date.now(); resetIdleTimer(); }
+function markActivity() { if (!currentVaultKey || document.hidden) return; lastActivityAt = Date.now(); sessionStorage.setItem(SESSION_ACTIVITY_KEY, String(lastActivityAt)); resetIdleTimer(); }
 function resetIdleTimer() {
     clearTimeout(idleTimer); if (!currentVaultKey) return;
     idleTimer = setTimeout(() => { if (activeOperations > 0) { lastActivityAt = Date.now(); resetIdleTimer(); return; } if (currentVaultKey) lockVault(); }, Math.max(0, getIdleTimeoutMs() - (Date.now() - lastActivityAt)));
