@@ -1,160 +1,76 @@
-# Origon58
 
-Cofre pessoal com criptografia local para proteger informações individuais.
+# Origon58 Evolução #005
 
-## 🔐 Como funciona
+Cofre local para guardar textos e fotos com criptografia, exportar itens em arquivos `.enc` e recuperá-los posteriormente.
 
-O Origon58 utiliza três senhas para proteger o acesso ao cofre.
+## Funcionalidades
 
-As senhas de acesso não são armazenadas em texto puro.
+- Configuração inicial com três senhas de acesso.
+- Abertura do cofre usando as credenciais configuradas.
+- Criação de itens com texto, foto ou texto acompanhado de foto.
+- Proteção individual dos itens com senha própria.
+- Confirmação da senha individual antes da criptografia.
+- Criptografia dos dados com Web Crypto API.
+- Exportação dos itens criptografados em arquivos `.enc`.
+- Importação de arquivos `.enc` e descriptografia com a senha correspondente.
+- Exibição do texto e da foto após a descriptografia.
+- Armazenamento local no navegador.
+- Cache de arquivos para permitir o acesso offline depois que o aplicativo for carregado e armazenado em cache.
 
-O sistema utiliza:
+## Tecnologias
 
+- HTML
+- CSS
+- JavaScript
 - Web Crypto API
-- PBKDF2
-- SHA-256
-- AES-GCM
 - localStorage
 - Service Worker
-- funcionamento offline
+- Cache API
+- Progressive Web App (PWA)
 
-## 📦 Dados individuais
+## Armazenamento
 
-Cada informação adicionada ao cofre é criptografada separadamente.
+Os itens do cofre são guardados localmente no navegador. Não há banco de dados remoto configurado neste projeto.
 
-Ao adicionar um dado:
+Os dados armazenados em um navegador não são sincronizados automaticamente com outros dispositivos. Limpar os dados do navegador pode apagar o cofre local.
 
-1. Escreva a informação.
-2. Crie uma senha para aquele dado.
-3. Confirme a senha.
-4. Clique em `CRIPTOGRAFAR`.
+Os arquivos `.enc` permitem exportar itens criptografados para recuperação posterior. Guarde os arquivos e suas senhas em locais seguros.
 
-Depois disso, o dado fica armazenado no cofre em formato criptografado.
+## Criptografia
 
-Cada dado possui seus próprios parâmetros criptográficos.
+A aplicação utiliza recursos criptográficos do navegador para proteger os dados.
 
-## 🔓 Descriptografar
+A senha de cada item deve ser guardada com cuidado. Se ela for perdida, talvez não seja possível recuperar o conteúdo daquele arquivo.
 
-Cada dado possui seu próprio botão:
+A criptografia não substitui cópias de segurança. Mantenha cópias dos arquivos exportados em local seguro.
 
-`🔓 DESCRIPTOGRAFAR`
+## Execução
 
-Esse botão serve somente para o dado correspondente.
+1. Publique os arquivos em um repositório GitHub.
+2. Ative o GitHub Pages nas configurações do repositório.
+3. Abra o endereço HTTPS publicado.
+4. Faça a configuração inicial.
+5. Crie um item de teste e exporte o arquivo `.enc`.
+6. Importe o arquivo e confirme se o conteúdo pode ser recuperado.
 
-A senha daquele dado é solicitada para revelar o conteúdo.
+## Funcionamento offline
 
-## 💾 Salvar .ENC
+O Service Worker armazena os arquivos da aplicação em cache. O acesso offline depende de uma primeira carga bem-sucedida e de os arquivos necessários estarem disponíveis no cache.
 
-Cada dado também possui:
+O cache offline não é um backup dos itens armazenados no localStorage.
 
-`💾 SALVAR .ENC`
+## Limite de fotos
 
-Esse botão cria um arquivo `.enc` contendo somente aquele dado criptografado.
+O JavaScript da aplicação deve definir e validar o limite de tamanho das fotos. O limite aplicado pela interface não garante que todos os dispositivos tenham espaço suficiente para armazenar os dados.
 
-Os arquivos podem ser copiados manualmente para um pendrive ou outro meio de armazenamento.
+## Segurança e cuidados
 
-O arquivo salvo não contém a senha do dado.
+- Não compartilhe suas senhas.
+- Teste a exportação e a recuperação com dados sem importância antes de guardar informações reais.
+- Não confie apenas no armazenamento local como cópia de segurança.
+- Evite apagar os dados do navegador sem antes confirmar que os arquivos necessários foram exportados.
+- Use uma conexão HTTPS para disponibilizar os recursos criptográficos exigidos pelo navegador.
 
-## 🗑️ Excluir
+## Projeto
 
-Cada dado possui seu próprio botão:
-
-`🗑️ EXCLUIR`
-
-Ele remove somente aquele dado do cofre.
-
-## 🔓 Descriptografar dado salvo
-
-O cofre possui o botão:
-
-`🔓 DESCRIPTOGRAFAR DADO SALVO`
-
-Essa função é destinada a arquivos `.enc` individuais que estejam fora do cofre.
-
-Exemplo:
-
-1. Salvar um dado usando `SALVAR .ENC`.
-2. Copiar o arquivo para um pendrive.
-3. Conectar o pendrive em outro computador.
-4. Copiar o arquivo para o dispositivo.
-5. Abrir o Origon58.
-6. Entrar no cofre.
-7. Clicar em `DESCRIPTOGRAFAR DADO SALVO`.
-8. Selecionar o arquivo `.enc`.
-9. Informar a senha daquele dado.
-10. Descriptografar.
-
-O conteúdo é mostrado na tela.
-
-O arquivo externo não é automaticamente adicionado ao cofre.
-
-## 🧹 Limpar temporários
-
-O botão:
-
-`🧹 LIMPAR TEMPORÁRIOS`
-
-remove informações temporárias utilizadas durante operações externas.
-
-Ele não deve apagar os dados armazenados no cofre.
-
-## 🗑️ Limpar cofre
-
-O botão:
-
-`🗑️ LIMPAR COFRE`
-
-permite apagar os dados armazenados no cofre.
-
-A operação possui confirmações antes da exclusão.
-
-## 🔒 Voltar para a senha
-
-O botão:
-
-`🔒 VOLTAR PARA A SENHA`
-
-sai do cofre e retorna para a tela de acesso.
-
-Os dados armazenados não são apagados.
-
-## 🌐 Funcionamento offline
-
-O Origon58 possui um Service Worker.
-
-Depois que os arquivos necessários forem armazenados no cache do navegador, o site pode continuar funcionando sem internet.
-
-## 💾 Armazenamento
-
-Os dados do cofre ficam no armazenamento local do navegador.
-
-Não existe banco de dados externo.
-
-Não existe servidor próprio para armazenar os dados.
-
-Não existe sincronização automática entre dispositivos.
-
-## ⚠️ Importante
-
-O Origon58 é um projeto pessoal baseado em tecnologias executadas no próprio navegador.
-
-A criptografia protege os dados armazenados, mas isso não significa proteção absoluta contra um dispositivo ou navegador completamente comprometido.
-
-As senhas dos dados individuais não são armazenadas pelo sistema.
-
-Se a senha de um dado individual for perdida, o conteúdo daquele dado não poderá ser descriptografado pelo Origon58.
-
-Os arquivos `.enc` devem ser guardados com cuidado.
-
-O GitHub contém apenas os arquivos do projeto e não deve conter informações pessoais reais.
-
-## 📁 Estrutura
-
-```text
-Origon58/
-├── index.html
-├── style.css
-├── script.js
-├── sw.js
-├── manifest.json
-└── README.md
+Origon58 Evolução #005 — projeto pessoal de armazenamento local e recuperação de dados criptografados.

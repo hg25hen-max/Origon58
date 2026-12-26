@@ -1,21 +1,18 @@
 /* =========================================================
-   ORIGON58
-   Cofre pessoal criptografado
-   =========================================================
+   ORIGON58 EVOLUÇÃO #005
+   Cofre pessoal criptografado com suporte a fotos
 
-   Recursos:
    - 3 senhas de acesso
-   - Verificadores derivados com PBKDF2 + SHA-256
-   - Cofre inteiro criptografado no localStorage
-   - AES-GCM
-   - Cada dado possui sua própria senha
-   - Cada dado pode ser salvo em .enc
-   - Descriptografia de .enc externo
-   - Limpeza do cofre
-   - Limpeza de temporários
+   - Cofre criptografado no localStorage
+   - AES-GCM + PBKDF2 / SHA-256
+   - Texto, foto ou texto + foto
+   - Senha individual para cada dado
+   - Exportação de arquivos .enc
+   - Importação e descriptografia de .enc
+   - Compatibilidade com itens de texto da versão 5
+   - Limpeza do cofre e dos dados temporários
    - Funcionamento offline com Service Worker
-   - Nenhuma senha é armazenada em texto puro
-
+   - Sem servidor ou banco de dados remoto
    ========================================================= */
 
 
@@ -31,13 +28,14 @@ const VAULT_VERSION = 6;
 const ITEM_VERSION = 5;
 
 const PBKDF2_ITERATIONS = 250000;
+const MAX_PHOTO_SIZE = 2 * 1024 * 1024;
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
 
 /* =========================================================
-   ESTADO TEMPORÁRIO
+   ESTADO
    ========================================================= */
 
 let currentVaultKey = null;
@@ -45,10 +43,12 @@ let currentVaultSalt = null;
 let currentVaultData = [];
 
 let temporaryBackupData = null;
+let photoPreviewUrl = null;
+let resultPhotoUrl = null;
 
 
 /* =========================================================
-   ELEMENTOS DO HTML
+   ELEMENTOS HTML
    ========================================================= */
 
 const setupScreen = document.getElementById("setupScreen");
@@ -60,10 +60,8 @@ const loginForm = document.getElementById("loginForm");
 
 const setupPassword1 = document.getElementById("setupPassword1");
 const setupPassword1Confirm = document.getElementById("setupPassword1Confirm");
-
 const setupPassword2 = document.getElementById("setupPassword2");
 const setupPassword2Confirm = document.getElementById("setupPassword2Confirm");
-
 const setupPassword3 = document.getElementById("setupPassword3");
 const setupPassword3Confirm = document.getElementById("setupPassword3Confirm");
 
@@ -87,7 +85,7 @@ const decryptSavedButton = document.getElementById("decryptSavedButton");
 
 
 /* =========================================================
-   MODAL — ADICIONAR DADO
+   MODAL: ADICIONAR DADO
    ========================================================= */
 
 const addDataModal = document.getElementById("addDataModal");
@@ -95,68 +93,69 @@ const addDataModal = document.getElementById("addDataModal");
 const newDataText = document.getElementById("newDataText");
 const newDataPassword = document.getElementById("newDataPassword");
 const newDataPasswordConfirm =
-  document.getElementById("newDataPasswordConfirm");
+    document.getElementById("newDataPasswordConfirm");
 
 const cancelAddDataButton =
-  document.getElementById("cancelAddDataButton");
+    document.getElementById("cancelAddDataButton");
 
 const encryptDataButton =
-  document.getElementById("encryptDataButton");
+    document.getElementById("encryptDataButton");
 
 const addDataMessage =
-  document.getElementById("addDataMessage");
+    document.getElementById("addDataMessage");
 
 
 /* =========================================================
-   MODAL — LIMPAR COFRE
+   CONTROLES DE FOTO
    ========================================================= */
 
-const clearVaultModal =
-  document.getElementById("clearVaultModal");
+const choosePhotoButton = document.getElementById("choosePhotoButton");
+const newDataPhoto = document.getElementById("newDataPhoto");
+const newDataPhotoName = document.getElementById("newDataPhotoName");
+const newDataPhotoPreviewContainer =
+    document.getElementById("newDataPhotoPreviewContainer");
+const newDataPhotoPreview =
+    document.getElementById("newDataPhotoPreview");
+const removePhotoButton = document.getElementById("removePhotoButton");
 
-const clearVaultPassword =
-  document.getElementById("clearVaultPassword");
 
+/* =========================================================
+   MODAL: LIMPAR COFRE
+   ========================================================= */
+
+const clearVaultModal = document.getElementById("clearVaultModal");
+const clearVaultPassword = document.getElementById("clearVaultPassword");
 const clearVaultPasswordConfirm =
-  document.getElementById("clearVaultPasswordConfirm");
+    document.getElementById("clearVaultPasswordConfirm");
 
 const cancelClearVaultButton =
-  document.getElementById("cancelClearVaultButton");
+    document.getElementById("cancelClearVaultButton");
 
 const confirmClearVaultButton =
-  document.getElementById("confirmClearVaultButton");
+    document.getElementById("confirmClearVaultButton");
 
-const clearVaultMessage =
-  document.getElementById("clearVaultMessage");
+const clearVaultMessage = document.getElementById("clearVaultMessage");
 
 
 /* =========================================================
-   MODAL — DESCRIPTOGRAFAR DADO SALVO
+   MODAL: DESCRIPTOGRAFAR ARQUIVO
    ========================================================= */
 
-const decryptSavedModal =
-  document.getElementById("decryptSavedModal");
-
-const savedDataFile =
-  document.getElementById("savedDataFile");
-
-const savedDataPassword =
-  document.getElementById("savedDataPassword");
+const decryptSavedModal = document.getElementById("decryptSavedModal");
+const savedDataFile = document.getElementById("savedDataFile");
+const savedDataPassword = document.getElementById("savedDataPassword");
 
 const cancelDecryptSavedButton =
-  document.getElementById("cancelDecryptSavedButton");
+    document.getElementById("cancelDecryptSavedButton");
 
 const confirmDecryptSavedButton =
-  document.getElementById("confirmDecryptSavedButton");
+    document.getElementById("confirmDecryptSavedButton");
 
 const decryptSavedMessage =
-  document.getElementById("decryptSavedMessage");
+    document.getElementById("decryptSavedMessage");
 
-const savedDataResult =
-  document.getElementById("savedDataResult");
-
-const savedDataResultText =
-  document.getElementById("savedDataResultText");
+const savedDataResult = document.getElementById("savedDataResult");
+const savedDataResultText = document.getElementById("savedDataResultText");
 
 
 /* =========================================================
@@ -165,42 +164,24 @@ const savedDataResultText =
 
 document.addEventListener("DOMContentLoaded", initialize);
 
-
 async function initialize() {
+    try {
+        registerEvents();
+        registerServiceWorker();
+        hideAllScreens();
 
-  try {
+        const config = loadConfig();
 
-    registerEvents();
-
-    registerServiceWorker();
-
-    hideAllScreens();
-
-    const config = loadConfig();
-
-    if (!config) {
-
-      showScreen(setupScreen);
-
-      return;
+        if (!config) {
+            showScreen(setupScreen);
+        } else {
+            showScreen(loginScreen);
+        }
+    } catch (error) {
+        console.error("Erro na inicialização:", error);
+        showScreen(loginScreen);
+        setMessage(loginMessage, "Não foi possível iniciar o cofre.", "error");
     }
-
-    showScreen(loginScreen);
-
-  } catch (error) {
-
-    console.error("Erro na inicialização:", error);
-
-    hideAllScreens();
-
-    showScreen(loginScreen);
-
-    setMessage(
-      loginMessage,
-      "Não foi possível iniciar o cofre.",
-      "error"
-    );
-  }
 }
 
 
@@ -209,76 +190,29 @@ async function initialize() {
    ========================================================= */
 
 function registerEvents() {
+    setupForm.addEventListener("submit", handleSetup);
+    loginForm.addEventListener("submit", handleLogin);
 
-  setupForm.addEventListener(
-    "submit",
-    handleSetup
-  );
+    lockButton.addEventListener("click", lockVault);
+    logoutButton.addEventListener("click", lockVault);
 
-  loginForm.addEventListener(
-    "submit",
-    handleLogin
-  );
+    addDataButton.addEventListener("click", openAddDataModal);
+    cancelAddDataButton.addEventListener("click", closeAddDataModal);
+    encryptDataButton.addEventListener("click", handleEncryptNewData);
 
-  lockButton.addEventListener(
-    "click",
-    lockVault
-  );
+    choosePhotoButton.addEventListener("click", () => newDataPhoto.click());
+    newDataPhoto.addEventListener("change", handlePhotoSelection);
+    removePhotoButton.addEventListener("click", removeSelectedPhoto);
 
-  logoutButton.addEventListener(
-    "click",
-    lockVault
-  );
+    clearVaultButton.addEventListener("click", openClearVaultModal);
+    cancelClearVaultButton.addEventListener("click", closeClearVaultModal);
+    confirmClearVaultButton.addEventListener("click", handleClearVault);
 
-  addDataButton.addEventListener(
-    "click",
-    openAddDataModal
-  );
+    clearTemporaryButton.addEventListener("click", clearTemporaryState);
 
-  cancelAddDataButton.addEventListener(
-    "click",
-    closeAddDataModal
-  );
-
-  encryptDataButton.addEventListener(
-    "click",
-    handleEncryptNewData
-  );
-
-  clearVaultButton.addEventListener(
-    "click",
-    openClearVaultModal
-  );
-
-  cancelClearVaultButton.addEventListener(
-    "click",
-    closeClearVaultModal
-  );
-
-  confirmClearVaultButton.addEventListener(
-    "click",
-    handleClearVault
-  );
-
-  clearTemporaryButton.addEventListener(
-    "click",
-    clearTemporaryState
-  );
-
-  decryptSavedButton.addEventListener(
-    "click",
-    openDecryptSavedModal
-  );
-
-  cancelDecryptSavedButton.addEventListener(
-    "click",
-    closeDecryptSavedModal
-  );
-
-  confirmDecryptSavedButton.addEventListener(
-    "click",
-    handleDecryptSaved
-  );
+    decryptSavedButton.addEventListener("click", openDecryptSavedModal);
+    cancelDecryptSavedButton.addEventListener("click", closeDecryptSavedModal);
+    confirmDecryptSavedButton.addEventListener("click", handleDecryptSaved);
 }
 
 
@@ -287,26 +221,13 @@ function registerEvents() {
    ========================================================= */
 
 function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
 
-  if (!("serviceWorker" in navigator)) {
-    return;
-  }
-
-  window.addEventListener(
-    "load",
-    () => {
-
-      navigator.serviceWorker
-        .register("sw.js")
-        .catch(error => {
-          console.warn(
-            "Service Worker não pôde ser registrado:",
-            error
-          );
-        });
-
-    }
-  );
+    window.addEventListener("load", () => {
+        navigator.serviceWorker
+            .register("sw.js")
+            .catch(error => console.warn("Service Worker:", error));
+    });
 }
 
 
@@ -315,23 +236,15 @@ function registerServiceWorker() {
    ========================================================= */
 
 function hideAllScreens() {
-
-  setupScreen.classList.add("hidden");
-  loginScreen.classList.add("hidden");
-  vaultScreen.classList.add("hidden");
+    setupScreen.classList.add("hidden");
+    loginScreen.classList.add("hidden");
+    vaultScreen.classList.add("hidden");
 }
 
-
 function showScreen(screen) {
-
-  hideAllScreens();
-
-  screen.classList.remove("hidden");
-
-  window.scrollTo({
-    top: 0,
-    behavior: "auto"
-  });
+    hideAllScreens();
+    screen.classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "auto" });
 }
 
 
@@ -340,39 +253,27 @@ function showScreen(screen) {
    ========================================================= */
 
 function loadConfig() {
+    try {
+        const raw = localStorage.getItem(CONFIG_KEY);
+        if (!raw) return null;
 
-  try {
+        const config = JSON.parse(raw);
 
-    const raw = localStorage.getItem(CONFIG_KEY);
+        if (
+            !config ||
+            config.version !== CONFIG_VERSION ||
+            !Array.isArray(config.passwordVerifiers) ||
+            config.passwordVerifiers.length !== 3 ||
+            !config.vaultSalt
+        ) {
+            return null;
+        }
 
-    if (!raw) {
-      return null;
+        return config;
+    } catch (error) {
+        console.error("Erro ao carregar configuração:", error);
+        return null;
     }
-
-    const config = JSON.parse(raw);
-
-    if (
-      !config ||
-      config.version !== CONFIG_VERSION ||
-      !Array.isArray(config.passwordVerifiers) ||
-      config.passwordVerifiers.length !== 3 ||
-      !config.vaultSalt
-    ) {
-
-      return null;
-    }
-
-    return config;
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao carregar configuração:",
-      error
-    );
-
-    return null;
-  }
 }
 
 
@@ -381,185 +282,78 @@ function loadConfig() {
    ========================================================= */
 
 async function handleSetup(event) {
+    event.preventDefault();
+    clearMessage(setupMessage);
 
-  event.preventDefault();
+    const passwords = [
+        [setupPassword1.value, setupPassword1Confirm.value],
+        [setupPassword2.value, setupPassword2Confirm.value],
+        [setupPassword3.value, setupPassword3Confirm.value]
+    ];
 
-  clearMessage(setupMessage);
+    if (passwords.some(pair => !pair[0] || !pair[1])) {
+        setMessage(setupMessage, "Preencha e confirme as três senhas.", "error");
+        return;
+    }
 
-  const password1 = setupPassword1.value;
-  const password1Confirm = setupPassword1Confirm.value;
+    if (passwords.some(pair => pair[0] !== pair[1])) {
+        setMessage(setupMessage, "As senhas não conferem com as confirmações.", "error");
+        return;
+    }
 
-  const password2 = setupPassword2.value;
-  const password2Confirm = setupPassword2Confirm.value;
+    if (passwords.some(pair => pair[0].length < 4)) {
+        setMessage(setupMessage, "Cada senha precisa ter pelo menos 4 caracteres.", "error");
+        return;
+    }
 
-  const password3 = setupPassword3.value;
-  const password3Confirm = setupPassword3Confirm.value;
+    const button = setupForm.querySelector("button[type='submit']");
+    if (button) button.disabled = true;
 
+    try {
+        const verifiers = [];
 
-  if (!password1 || !password2 || !password3) {
+        for (const [password] of passwords) {
+            verifiers.push(await createPasswordVerifier(password));
+        }
 
-    setMessage(
-      setupMessage,
-      "Preencha as três senhas.",
-      "error"
-    );
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const vaultSalt = bytesToBase64(salt);
 
-    return;
-  }
+        const config = {
+            version: CONFIG_VERSION,
+            createdAt: new Date().toISOString(),
+            passwordVerifiers: verifiers,
+            vaultSalt
+        };
 
+        const key = await deriveVaultKey(
+            passwords[0][0],
+            passwords[1][0],
+            passwords[2][0],
+            vaultSalt
+        );
 
-  if (password1 !== password1Confirm) {
+        currentVaultKey = key;
+        currentVaultSalt = vaultSalt;
+        currentVaultData = [];
 
-    setMessage(
-      setupMessage,
-      "A primeira senha não confere.",
-      "error"
-    );
+        localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+        await saveEncryptedVault();
 
-    return;
-  }
+        setupForm.reset();
+        setMessage(setupMessage, "Acesso criado com sucesso.", "success");
 
-
-  if (password2 !== password2Confirm) {
-
-    setMessage(
-      setupMessage,
-      "A segunda senha não confere.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  if (password3 !== password3Confirm) {
-
-    setMessage(
-      setupMessage,
-      "A terceira senha não confere.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  if (
-    password1.length < 4 ||
-    password2.length < 4 ||
-    password3.length < 4
-  ) {
-
-    setMessage(
-      setupMessage,
-      "Cada senha precisa ter pelo menos 4 caracteres.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  try {
-
-    disableButtonTemporarily(
-      setupForm.querySelector("button[type='submit']")
-    );
-
-
-    const verifier1 =
-      await createPasswordVerifier(password1);
-
-    const verifier2 =
-      await createPasswordVerifier(password2);
-
-    const verifier3 =
-      await createPasswordVerifier(password3);
-
-
-    const vaultSaltBytes =
-      crypto.getRandomValues(
-        new Uint8Array(16)
-      );
-
-
-    const vaultSalt =
-      bytesToBase64(vaultSaltBytes);
-
-
-    const config = {
-
-      version: CONFIG_VERSION,
-
-      createdAt:
-        new Date().toISOString(),
-
-      passwordVerifiers: [
-        verifier1,
-        verifier2,
-        verifier3
-      ],
-
-      vaultSalt
-    };
-
-
-    localStorage.setItem(
-      CONFIG_KEY,
-      JSON.stringify(config)
-    );
-
-
-    const vaultKey =
-      await deriveVaultKey(
-        password1,
-        password2,
-        password3,
-        vaultSalt
-      );
-
-
-    currentVaultKey = vaultKey;
-    currentVaultSalt = vaultSalt;
-    currentVaultData = [];
-
-
-    await saveEncryptedVault();
-
-
-    setupForm.reset();
-
-    setMessage(
-      setupMessage,
-      "Acesso criado com sucesso.",
-      "success"
-    );
-
-
-    setTimeout(() => {
-
-      clearMessage(setupMessage);
-
-      showScreen(loginScreen);
-
-      loginForm.reset();
-
-    }, 700);
-
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao criar acesso:",
-      error
-    );
-
-    setMessage(
-      setupMessage,
-      "Não foi possível criar o acesso.",
-      "error"
-    );
-  }
+        setTimeout(() => {
+            clearMessage(setupMessage);
+            loginForm.reset();
+            showScreen(loginScreen);
+        }, 700);
+    } catch (error) {
+        console.error("Erro ao criar acesso:", error);
+        setMessage(setupMessage, "Não foi possível criar o acesso.", "error");
+    } finally {
+        if (button) button.disabled = false;
+    }
 }
 
 
@@ -568,202 +362,105 @@ async function handleSetup(event) {
    ========================================================= */
 
 async function handleLogin(event) {
-
-  event.preventDefault();
-
-  clearMessage(loginMessage);
-
-
-  const password1 =
-    loginPassword1.value;
-
-  const password2 =
-    loginPassword2.value;
-
-  const password3 =
-    loginPassword3.value;
-
-
-  if (
-    !password1 ||
-    !password2 ||
-    !password3
-  ) {
-
-    setMessage(
-      loginMessage,
-      "por que quer entrar aqui 🤨",
-      "error"
-    );
-
-    return;
-  }
-
-
-  try {
-
-    const config = loadConfig();
-
-    if (!config) {
-
-      showScreen(setupScreen);
-
-      return;
-    }
-
-
-    const valid1 =
-      await verifyPassword(
-        password1,
-        config.passwordVerifiers[0]
-      );
-
-    const valid2 =
-      await verifyPassword(
-        password2,
-        config.passwordVerifiers[1]
-      );
-
-    const valid3 =
-      await verifyPassword(
-        password3,
-        config.passwordVerifiers[2]
-      );
-
-
-    if (
-      !valid1 ||
-      !valid2 ||
-      !valid3
-    ) {
-
-      setMessage(
-        loginMessage,
-        "por que quer entrar aqui 🤨",
-        "error"
-      );
-
-      loginForm.reset();
-
-      return;
-    }
-
-
-    const vaultKey =
-      await deriveVaultKey(
-        password1,
-        password2,
-        password3,
-        config.vaultSalt
-      );
-
-
-    currentVaultKey = vaultKey;
-    currentVaultSalt = config.vaultSalt;
-
-
-    await loadEncryptedVault();
-
-
-    loginForm.reset();
-
+    event.preventDefault();
     clearMessage(loginMessage);
 
-    renderVault();
+    const passwords = [
+        loginPassword1.value,
+        loginPassword2.value,
+        loginPassword3.value
+    ];
 
-    showScreen(vaultScreen);
+    if (passwords.some(password => !password)) {
+        setMessage(loginMessage, "por que quer entrar aqui 🤨", "error");
+        return;
+    }
 
-  } catch (error) {
+    try {
+        const config = loadConfig();
 
-    console.error(
-      "Erro no login:",
-      error
-    );
+        if (!config) {
+            showScreen(setupScreen);
+            return;
+        }
 
-    currentVaultKey = null;
+        for (let i = 0; i < 3; i++) {
+            const valid = await verifyPassword(
+                passwords[i],
+                config.passwordVerifiers[i]
+            );
 
-    setMessage(
-      loginMessage,
-      "por que quer entrar aqui 🤨",
-      "error"
-    );
+            if (!valid) {
+                setMessage(loginMessage, "por que quer entrar aqui 🤨", "error");
+                loginForm.reset();
+                return;
+            }
+        }
 
-    loginForm.reset();
-  }
+        currentVaultKey = await deriveVaultKey(
+            passwords[0],
+            passwords[1],
+            passwords[2],
+            config.vaultSalt
+        );
+
+        currentVaultSalt = config.vaultSalt;
+
+        await loadEncryptedVault();
+
+        loginForm.reset();
+        clearMessage(loginMessage);
+        renderVault();
+        showScreen(vaultScreen);
+    } catch (error) {
+        console.error("Erro no login:", error);
+        currentVaultKey = null;
+        currentVaultSalt = null;
+        currentVaultData = [];
+
+        setMessage(loginMessage, "por que quer entrar aqui 🤨", "error");
+        loginForm.reset();
+    }
 }
 
 
 /* =========================================================
-   VERIFICADOR DE SENHA
+   VERIFICADORES DE SENHA
    ========================================================= */
 
 async function createPasswordVerifier(password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
 
-  const saltBytes =
-    crypto.getRandomValues(
-      new Uint8Array(16)
+    const hash = await derivePBKDF2Bytes(
+        password,
+        salt,
+        PBKDF2_ITERATIONS,
+        32
     );
 
-  const salt =
-    bytesToBase64(saltBytes);
-
-
-  const hash =
-    await derivePBKDF2Bytes(
-      password,
-      saltBytes,
-      PBKDF2_ITERATIONS,
-      32
-    );
-
-
-  return {
-
-    algorithm: "PBKDF2",
-
-    hash: "SHA-256",
-
-    iterations: PBKDF2_ITERATIONS,
-
-    salt,
-
-    verifier:
-      bytesToBase64(hash)
-  };
+    return {
+        algorithm: "PBKDF2",
+        hash: "SHA-256",
+        iterations: PBKDF2_ITERATIONS,
+        salt: bytesToBase64(salt),
+        verifier: bytesToBase64(hash)
+    };
 }
 
+async function verifyPassword(password, verifier) {
+    if (!verifier) return false;
 
-async function verifyPassword(
-  password,
-  verifier
-) {
-
-  if (!verifier) {
-    return false;
-  }
-
-
-  const saltBytes =
-    base64ToBytes(
-      verifier.salt
+    const derived = await derivePBKDF2Bytes(
+        password,
+        base64ToBytes(verifier.salt),
+        verifier.iterations,
+        32
     );
 
-
-  const derived =
-    await derivePBKDF2Bytes(
-      password,
-      saltBytes,
-      verifier.iterations,
-      32
+    return constantTimeEqual(
+        derived,
+        base64ToBytes(verifier.verifier)
     );
-
-
-  return constantTimeEqual(
-    derived,
-    base64ToBytes(
-      verifier.verifier
-    )
-  );
 }
 
 
@@ -771,62 +468,29 @@ async function verifyPassword(
    CHAVE DO COFRE
    ========================================================= */
 
-async function deriveVaultKey(
-  password1,
-  password2,
-  password3,
-  vaultSalt
-) {
+async function deriveVaultKey(password1, password2, password3, vaultSalt) {
+    const combined = password1 + "\u0000" + password2 + "\u0000" + password3;
 
-  const combined =
-    password1 +
-    "\u0000" +
-    password2 +
-    "\u0000" +
-    password3;
-
-
-  const saltBytes =
-    base64ToBytes(vaultSalt);
-
-
-  const keyMaterial =
-    await crypto.subtle.importKey(
-      "raw",
-      TEXT_ENCODER.encode(combined),
-      "PBKDF2",
-      false,
-      ["deriveKey"]
+    const material = await crypto.subtle.importKey(
+        "raw",
+        TEXT_ENCODER.encode(combined),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
     );
 
-
-  return crypto.subtle.deriveKey(
-
-    {
-      name: "PBKDF2",
-
-      salt: saltBytes,
-
-      iterations: PBKDF2_ITERATIONS,
-
-      hash: "SHA-256"
-    },
-
-    keyMaterial,
-
-    {
-      name: "AES-GCM",
-
-      length: 256
-    },
-
-    false,
-
-    [
-      "encrypt",
-      "decrypt"
-    ]
-  );
+    return crypto.subtle.deriveKey(
+        {
+            name: "PBKDF2",
+            salt: base64ToBytes(vaultSalt),
+            iterations: PBKDF2_ITERATIONS,
+            hash: "SHA-256"
+        },
+        material,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+    );
 }
 
 
@@ -834,523 +498,361 @@ async function deriveVaultKey(
    PBKDF2
    ========================================================= */
 
-async function derivePBKDF2Bytes(
-  password,
-  salt,
-  iterations,
-  length
-) {
-
-  const keyMaterial =
-    await crypto.subtle.importKey(
-
-      "raw",
-
-      TEXT_ENCODER.encode(password),
-
-      {
-        name: "PBKDF2"
-      },
-
-      false,
-
-      ["deriveBits"]
+async function derivePBKDF2Bytes(password, salt, iterations, length) {
+    const material = await crypto.subtle.importKey(
+        "raw",
+        TEXT_ENCODER.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveBits"]
     );
 
-
-  const bits =
-    await crypto.subtle.deriveBits(
-
-      {
-        name: "PBKDF2",
-
-        salt,
-
-        iterations,
-
-        hash: "SHA-256"
-      },
-
-      keyMaterial,
-
-      length * 8
+    const bits = await crypto.subtle.deriveBits(
+        {
+            name: "PBKDF2",
+            salt,
+            iterations,
+            hash: "SHA-256"
+        },
+        material,
+        length * 8
     );
 
-
-  return new Uint8Array(bits);
+    return new Uint8Array(bits);
 }
 
 
 /* =========================================================
-   COFRE CRIPTOGRAFADO
+   SALVAR COFRE CRIPTOGRAFADO
    ========================================================= */
 
 async function saveEncryptedVault() {
-
-  if (!currentVaultKey) {
-    throw new Error(
-      "Chave do cofre indisponível."
-    );
-  }
-
-
-  const payload = {
-
-    version: VAULT_VERSION,
-
-    updatedAt:
-      new Date().toISOString(),
-
-    items:
-      currentVaultData
-  };
-
-
-  const plaintext =
-    TEXT_ENCODER.encode(
-      JSON.stringify(payload)
-    );
-
-
-  const iv =
-    crypto.getRandomValues(
-      new Uint8Array(12)
-    );
-
-
-  const ciphertext =
-    await crypto.subtle.encrypt(
-
-      {
-        name: "AES-GCM",
-
-        iv
-      },
-
-      currentVaultKey,
-
-      plaintext
-    );
-
-
-  const vaultPackage = {
-
-    format:
-      "Origon58 Encrypted Vault",
-
-    version:
-      VAULT_VERSION,
-
-    cipher: {
-
-      name:
-        "AES-GCM",
-
-      iv:
-        bytesToBase64(iv),
-
-      ciphertext:
-        bytesToBase64(
-          new Uint8Array(ciphertext)
-        )
+    if (!currentVaultKey) {
+        throw new Error("Chave do cofre indisponível.");
     }
-  };
 
+    const payload = {
+        version: VAULT_VERSION,
+        updatedAt: new Date().toISOString(),
+        items: currentVaultData
+    };
 
-  localStorage.setItem(
-    VAULT_KEY,
-    JSON.stringify(vaultPackage)
-  );
-}
+    const iv = crypto.getRandomValues(new Uint8Array(12));
 
-
-async function loadEncryptedVault() {
-
-  if (!currentVaultKey) {
-    throw new Error(
-      "Chave do cofre indisponível."
-    );
-  }
-
-
-  const raw =
-    localStorage.getItem(
-      VAULT_KEY
+    const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        currentVaultKey,
+        TEXT_ENCODER.encode(JSON.stringify(payload))
     );
 
+    const vaultPackage = {
+        format: "Origon58 Encrypted Vault",
+        version: VAULT_VERSION,
+        cipher: {
+            name: "AES-GCM",
+            iv: bytesToBase64(iv),
+            ciphertext: bytesToBase64(new Uint8Array(ciphertext))
+        }
+    };
 
-  if (!raw) {
-
-    currentVaultData = [];
-
-    await saveEncryptedVault();
-
-    return;
-  }
-
-
-  const vaultPackage =
-    JSON.parse(raw);
-
-
-  if (
-    vaultPackage.format !==
-      "Origon58 Encrypted Vault" ||
-    vaultPackage.version !==
-      VAULT_VERSION
-  ) {
-
-    throw new Error(
-      "Formato do cofre inválido."
-    );
-  }
-
-
-  const iv =
-    base64ToBytes(
-      vaultPackage.cipher.iv
-    );
-
-  const ciphertext =
-    base64ToBytes(
-      vaultPackage.cipher.ciphertext
-    );
-
-
-  const plaintext =
-    await crypto.subtle.decrypt(
-
-      {
-        name: "AES-GCM",
-
-        iv
-      },
-
-      currentVaultKey,
-
-      ciphertext
-    );
-
-
-  const payload =
-    JSON.parse(
-      TEXT_DECODER.decode(
-        plaintext
-      )
-    );
-
-
-  if (
-    !payload ||
-    payload.version !==
-      VAULT_VERSION ||
-    !Array.isArray(payload.items)
-  ) {
-
-    throw new Error(
-      "Dados do cofre inválidos."
-    );
-  }
-
-
-  currentVaultData =
-    payload.items;
+    localStorage.setItem(VAULT_KEY, JSON.stringify(vaultPackage));
 }
 
 
 /* =========================================================
-   RENDERIZAR COFRE
+   CARREGAR COFRE CRIPTOGRAFADO
+   ========================================================= */
+
+async function loadEncryptedVault() {
+    if (!currentVaultKey) {
+        throw new Error("Chave do cofre indisponível.");
+    }
+
+    const raw = localStorage.getItem(VAULT_KEY);
+
+    if (!raw) {
+        currentVaultData = [];
+        await saveEncryptedVault();
+        return;
+    }
+
+    const pack = JSON.parse(raw);
+
+    if (
+        pack.format !== "Origon58 Encrypted Vault" ||
+        pack.version !== VAULT_VERSION
+    ) {
+        throw new Error("Formato do cofre inválido.");
+    }
+
+    const plaintext = await crypto.subtle.decrypt(
+        {
+            name: "AES-GCM",
+            iv: base64ToBytes(pack.cipher.iv)
+        },
+        currentVaultKey,
+        base64ToBytes(pack.cipher.ciphertext)
+    );
+
+    const payload = JSON.parse(TEXT_DECODER.decode(plaintext));
+
+    if (
+        !payload ||
+        payload.version !== VAULT_VERSION ||
+        !Array.isArray(payload.items)
+    ) {
+        throw new Error("Dados do cofre inválidos.");
+    }
+
+    currentVaultData = payload.items;
+}
+
+
+/* =========================================================
+   MOSTRAR COFRE
    ========================================================= */
 
 function renderVault() {
+    dataList.innerHTML = "";
+    dataCount.textContent = String(currentVaultData.length);
 
-  dataList.innerHTML = "";
-
-  dataCount.textContent =
-    String(
-      currentVaultData.length
-    );
-
-
-  if (
-    currentVaultData.length === 0
-  ) {
-
-    const empty =
-      document.createElement("p");
-
-    empty.className =
-      "panel-description";
-
-    empty.textContent =
-      "Nenhum dado criptografado no cofre.";
-
-    dataList.appendChild(empty);
-
-    return;
-  }
-
-
-  currentVaultData.forEach(
-    (item, index) => {
-
-      const card =
-        createDataCard(
-          item,
-          index
-        );
-
-      dataList.appendChild(card);
+    if (currentVaultData.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "panel-description";
+        empty.textContent = "Nenhum dado criptografado no cofre.";
+        dataList.appendChild(empty);
+        return;
     }
-  );
+
+    currentVaultData.forEach((item, index) => {
+        dataList.appendChild(createDataCard(item, index));
+    });
 }
 
 
 /* =========================================================
-   CARD DE DADO
+   CARTÃO DE DADO
    ========================================================= */
 
-function createDataCard(
-  item,
-  index
-) {
+function createDataCard(item, index) {
+    const card = document.createElement("article");
+    card.className = "data-card";
 
-  const card =
-    document.createElement("article");
+    const title = document.createElement("h3");
+    title.textContent = item.title || `Dado ${index + 1}`;
 
-  card.className =
-    "data-card";
+    const status = document.createElement("p");
+    status.className = "panel-description";
+    status.textContent = "🔐 Informação criptografada";
 
+    const actions = document.createElement("div");
+    actions.className = "data-actions";
 
-  const title =
-    document.createElement("h3");
+    const decryptButton = createButton(
+        "🔓 DESCRIPTOGRAFAR",
+        "secondary-button",
+        () => decryptVaultItem(index)
+    );
 
-  title.textContent =
-    item.title ||
-    `Dado ${index + 1}`;
+    const saveButton = createButton(
+        "💾 SALVAR .ENC",
+        "secondary-button",
+        () => saveVaultItemAsEnc(index)
+    );
 
+    const deleteButton = createButton(
+        "🗑️ EXCLUIR",
+        "danger-button",
+        () => deleteVaultItem(index)
+    );
 
-  const status =
-    document.createElement("p");
+    actions.append(decryptButton, saveButton, deleteButton);
+    card.append(title, status, actions);
 
-  status.className =
-    "panel-description";
+    return card;
+}
 
-  status.textContent =
-    "🔐 Informação criptografada";
-
-
-  const actions =
-    document.createElement("div");
-
-  actions.className =
-    "data-actions";
-
-
-  const decryptButton =
-    document.createElement("button");
-
-  decryptButton.type =
-    "button";
-
-  decryptButton.className =
-    "secondary-button";
-
-  decryptButton.textContent =
-    "🔓 DESCRIPTOGRAFAR";
-
-
-  const saveButton =
-    document.createElement("button");
-
-  saveButton.type =
-    "button";
-
-  saveButton.className =
-    "secondary-button";
-
-  saveButton.textContent =
-    "💾 SALVAR .ENC";
-
-
-  const deleteButton =
-    document.createElement("button");
-
-  deleteButton.type =
-    "button";
-
-  deleteButton.className =
-    "danger-button";
-
-  deleteButton.textContent =
-    "🗑️ EXCLUIR";
-
-
-  decryptButton.addEventListener(
-    "click",
-    () => decryptVaultItem(index)
-  );
-
-
-  saveButton.addEventListener(
-    "click",
-    () => saveVaultItemAsEnc(index)
-  );
-
-
-  deleteButton.addEventListener(
-    "click",
-    () => deleteVaultItem(index)
-  );
-
-
-  actions.appendChild(
-    decryptButton
-  );
-
-  actions.appendChild(
-    saveButton
-  );
-
-  actions.appendChild(
-    deleteButton
-  );
-
-
-  card.appendChild(title);
-  card.appendChild(status);
-  card.appendChild(actions);
-
-
-  return card;
+function createButton(text, className, callback) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.addEventListener("click", callback);
+    return button;
 }
 
 
 /* =========================================================
-   ADICIONAR DADO
+   MODAL DE ADIÇÃO
    ========================================================= */
 
 function openAddDataModal() {
-
-  clearMessage(addDataMessage);
-
-  newDataText.value = "";
-  newDataPassword.value = "";
-  newDataPasswordConfirm.value = "";
-
-  addDataModal.classList.remove(
-    "hidden"
-  );
+    resetAddDataForm();
+    addDataModal.classList.remove("hidden");
 }
-
 
 function closeAddDataModal() {
+    addDataModal.classList.add("hidden");
+    resetAddDataForm();
+}
 
-  addDataModal.classList.add(
-    "hidden"
-  );
+function resetAddDataForm() {
+    newDataText.value = "";
+    newDataPassword.value = "";
+    newDataPasswordConfirm.value = "";
 
-  clearMessage(addDataMessage);
-
-  newDataText.value = "";
-  newDataPassword.value = "";
-  newDataPasswordConfirm.value = "";
+    removeSelectedPhoto();
+    clearMessage(addDataMessage);
 }
 
 
+/* =========================================================
+   SELECIONAR FOTO
+   ========================================================= */
+
+function handlePhotoSelection() {
+    clearMessage(addDataMessage);
+
+    const file = newDataPhoto.files[0];
+
+    if (!file) {
+        removeSelectedPhoto();
+        return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+        removeSelectedPhoto();
+        setMessage(addDataMessage, "Selecione um arquivo de imagem.", "error");
+        return;
+    }
+
+    if (file.size > MAX_PHOTO_SIZE) {
+        removeSelectedPhoto();
+        setMessage(
+            addDataMessage,
+            "A foto ultrapassa o limite de 2 MB. Escolha uma imagem menor.",
+            "error"
+        );
+        return;
+    }
+
+    if (photoPreviewUrl) {
+        URL.revokeObjectURL(photoPreviewUrl);
+    }
+
+    photoPreviewUrl = URL.createObjectURL(file);
+
+    newDataPhotoName.textContent = file.name;
+    newDataPhotoPreview.src = photoPreviewUrl;
+    newDataPhotoPreviewContainer.classList.remove("hidden");
+}
+
+function removeSelectedPhoto() {
+    if (photoPreviewUrl) {
+        URL.revokeObjectURL(photoPreviewUrl);
+        photoPreviewUrl = null;
+    }
+
+    newDataPhoto.value = "";
+    newDataPhotoName.textContent = "";
+    newDataPhotoPreview.removeAttribute("src");
+    newDataPhotoPreviewContainer.classList.add("hidden");
+}
+
+
+/* =========================================================
+   CRIPTOGRAFAR NOVO DADO
+   ========================================================= */
+
 async function handleEncryptNewData() {
+    clearMessage(addDataMessage);
 
-  clearMessage(addDataMessage);
+    const text = newDataText.value;
+    const password = newDataPassword.value;
+    const confirmation = newDataPasswordConfirm.value;
+    const photoFile = newDataPhoto.files[0];
 
+    if (!text.trim() && !photoFile) {
+        setMessage(addDataMessage, "Digite um texto ou selecione uma foto.", "error");
+        return;
+    }
 
-  const text =
-    newDataText.value.trim();
+    if (!password) {
+        setMessage(addDataMessage, "Crie uma senha para este dado.", "error");
+        return;
+    }
 
-  const password =
-    newDataPassword.value;
+    if (password !== confirmation) {
+        setMessage(addDataMessage, "As senhas deste dado não conferem.", "error");
+        return;
+    }
 
-  const passwordConfirm =
-    newDataPasswordConfirm.value;
+    if (photoFile && photoFile.size > MAX_PHOTO_SIZE) {
+        setMessage(addDataMessage, "A foto ultrapassa o limite de 2 MB.", "error");
+        return;
+    }
 
+    if (photoFile && !photoFile.type.startsWith("image/")) {
+        setMessage(addDataMessage, "O arquivo selecionado não é uma imagem.", "error");
+        return;
+    }
 
-  if (!text) {
+    encryptDataButton.disabled = true;
 
-    setMessage(
-      addDataMessage,
-      "Digite uma informação.",
-      "error"
-    );
+    try {
+        let photo = null;
 
-    return;
-  }
+        if (photoFile) {
+            const bytes = new Uint8Array(await photoFile.arrayBuffer());
 
+            photo = {
+                name: photoFile.name,
+                mimeType: photoFile.type || "image/jpeg",
+                dataBase64: bytesToBase64(bytes)
+            };
+        }
 
-  if (!password) {
+        const cleanText = text.trim();
 
-    setMessage(
-      addDataMessage,
-      "Crie uma senha para este dado.",
-      "error"
-    );
+        const payload = {
+            marker: "Origon58Payload",
+            version: 1,
+            kind: photo && cleanText ? "photo+text" : photo ? "photo" : "text",
+            text: cleanText,
+            photo
+        };
 
-    return;
-  }
+        const encryptedItem = await encryptIndividualItem(
+            JSON.stringify(payload),
+            password
+        );
 
+        encryptedItem.title = photo
+            ? (cleanText ? "Foto + texto" : "Foto protegida")
+            : "Texto protegido";
 
-  if (
-    password !== passwordConfirm
-  ) {
+        currentVaultData.push(encryptedItem);
 
-    setMessage(
-      addDataMessage,
-      "As senhas deste dado não conferem.",
-      "error"
-    );
+        try {
+            await saveEncryptedVault();
+        } catch (saveError) {
+            currentVaultData.pop();
+            throw saveError;
+        }
 
-    return;
-  }
+        closeAddDataModal();
+        renderVault();
+    } catch (error) {
+        console.error("Erro ao criptografar dado:", error);
 
+        const message = error && error.name === "QuotaExceededError"
+            ? "O armazenamento do navegador está cheio. Exporte e exclua dados antigos."
+            : "Não foi possível criptografar o dado.";
 
-  try {
-
-    disableButtonTemporarily(
-      encryptDataButton
-    );
-
-
-    const encryptedItem =
-      await encryptIndividualItem(
-        text,
-        password
-      );
-
-
-    currentVaultData.push(
-      encryptedItem
-    );
-
-
-    await saveEncryptedVault();
-
-
-    closeAddDataModal();
-
-    renderVault();
-
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao criptografar dado:",
-      error
-    );
-
-    setMessage(
-      addDataMessage,
-      "Não foi possível criptografar o dado.",
-      "error"
-    );
-  }
+        setMessage(addDataMessage, message, "error");
+    } finally {
+        encryptDataButton.disabled = false;
+    }
 }
 
 
@@ -1358,158 +860,61 @@ async function handleEncryptNewData() {
    CRIPTOGRAFIA INDIVIDUAL
    ========================================================= */
 
-async function encryptIndividualItem(
-  text,
-  password
-) {
+async function encryptIndividualItem(text, password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
 
-  const salt =
-    crypto.getRandomValues(
-      new Uint8Array(16)
+    const key = await deriveItemKey(password, salt);
+
+    const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        TEXT_ENCODER.encode(text)
     );
 
+    const id = createRandomId();
 
-  const iv =
-    crypto.getRandomValues(
-      new Uint8Array(12)
-    );
-
-
-  const key =
-    await deriveItemKey(
-      password,
-      salt
-    );
-
-
-  const plaintext =
-    TEXT_ENCODER.encode(text);
-
-
-  const ciphertext =
-    await crypto.subtle.encrypt(
-
-      {
-        name: "AES-GCM",
-
-        iv
-      },
-
-      key,
-
-      plaintext
-    );
-
-
-  const id =
-    createRandomId();
-
-
-  return {
-
-    format:
-      "Origon58 Secure Item",
-
-    version:
-      ITEM_VERSION,
-
-    id,
-
-    title:
-      `Dado ${id}`,
-
-    createdAt:
-      new Date().toISOString(),
-
-    kdf: {
-
-      name:
-        "PBKDF2",
-
-      hash:
-        "SHA-256",
-
-      iterations:
-        PBKDF2_ITERATIONS,
-
-      salt:
-        bytesToBase64(salt)
-    },
-
-    cipher: {
-
-      name:
-        "AES-GCM",
-
-      iv:
-        bytesToBase64(iv)
-    },
-
-    ciphertext:
-      bytesToBase64(
-        new Uint8Array(ciphertext)
-      )
-  };
+    return {
+        format: "Origon58 Secure Item",
+        version: ITEM_VERSION,
+        id,
+        title: `Dado ${id}`,
+        createdAt: new Date().toISOString(),
+        kdf: {
+            name: "PBKDF2",
+            hash: "SHA-256",
+            iterations: PBKDF2_ITERATIONS,
+            salt: bytesToBase64(salt)
+        },
+        cipher: {
+            name: "AES-GCM",
+            iv: bytesToBase64(iv)
+        },
+        ciphertext: bytesToBase64(new Uint8Array(ciphertext))
+    };
 }
 
-
-async function deriveItemKey(
-  password,
-  salt
-) {
-
-  const keyMaterial =
-    await crypto.subtle.importKey(
-
-      "raw",
-
-      TEXT_ENCODER.encode(password),
-
-      {
-        name:
-          "PBKDF2"
-      },
-
-      false,
-
-      ["deriveKey"]
+async function deriveItemKey(password, salt) {
+    const material = await crypto.subtle.importKey(
+        "raw",
+        TEXT_ENCODER.encode(password),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
     );
 
-
-  return crypto.subtle.deriveKey(
-
-    {
-
-      name:
-        "PBKDF2",
-
-      salt,
-
-      iterations:
-        PBKDF2_ITERATIONS,
-
-      hash:
-        "SHA-256"
-    },
-
-    keyMaterial,
-
-    {
-
-      name:
-        "AES-GCM",
-
-      length:
-        256
-    },
-
-    false,
-
-    [
-      "encrypt",
-      "decrypt"
-    ]
-  );
+    return crypto.subtle.deriveKey(
+        {
+            name: "PBKDF2",
+            salt,
+            iterations: PBKDF2_ITERATIONS,
+            hash: "SHA-256"
+        },
+        material,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+    );
 }
 
 
@@ -1518,373 +923,219 @@ async function deriveItemKey(
    ========================================================= */
 
 async function decryptVaultItem(index) {
+    const item = currentVaultData[index];
+    if (!item) return;
 
-  const item =
-    currentVaultData[index];
+    const password = window.prompt("Digite a senha deste dado:");
+    if (password === null) return;
 
+    if (!password) {
+        window.alert("Senha não informada.");
+        return;
+    }
 
-  if (!item) {
-    return;
-  }
-
-
-  const password =
-    window.prompt(
-      "Digite a senha deste dado:"
-    );
-
-
-  if (
-    password === null
-  ) {
-
-    return;
-  }
-
-
-  if (!password) {
-
-    window.alert(
-      "Senha não informada."
-    );
-
-    return;
-  }
-
-
-  try {
-
-    const plaintext =
-      await decryptIndividualItem(
-        item,
-        password
-      );
-
-
-    showDecryptedData(
-      item,
-      plaintext
-    );
-
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao descriptografar:",
-      error
-    );
-
-    window.alert(
-      "Senha incorreta ou dado inválido."
-    );
-  }
+    try {
+        const plaintext = await decryptIndividualItem(item, password);
+        showDecryptedData(item, plaintext);
+    } catch (error) {
+        console.error("Erro ao descriptografar:", error);
+        window.alert("Senha incorreta ou dado inválido.");
+    }
 }
 
+async function decryptIndividualItem(item, password) {
+    if (
+        !item ||
+        item.format !== "Origon58 Secure Item" ||
+        item.version !== ITEM_VERSION ||
+        !item.kdf ||
+        !item.cipher ||
+        !item.ciphertext
+    ) {
+        throw new Error("Formato de dado inválido.");
+    }
 
-async function decryptIndividualItem(
-  item,
-  password
-) {
+    const salt = base64ToBytes(item.kdf.salt);
+    const iv = base64ToBytes(item.cipher.iv);
+    const ciphertext = base64ToBytes(item.ciphertext);
 
-  if (
-    !item ||
-    item.format !==
-      "Origon58 Secure Item" ||
-    item.version !==
-      ITEM_VERSION
-  ) {
+    const key = await deriveItemKey(password, salt);
 
-    throw new Error(
-      "Formato de dado inválido."
-    );
-  }
-
-
-  const salt =
-    base64ToBytes(
-      item.kdf.salt
-    );
-
-
-  const iv =
-    base64ToBytes(
-      item.cipher.iv
+    const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        ciphertext
     );
 
-
-  const ciphertext =
-    base64ToBytes(
-      item.ciphertext
-    );
-
-
-  const key =
-    await deriveItemKey(
-      password,
-      salt
-    );
-
-
-  const plaintext =
-    await crypto.subtle.decrypt(
-
-      {
-        name:
-          "AES-GCM",
-
-        iv
-      },
-
-      key,
-
-      ciphertext
-    );
-
-
-  return TEXT_DECODER.decode(
-    plaintext
-  );
+    return TEXT_DECODER.decode(plaintext);
 }
 
 
 /* =========================================================
-   MOSTRAR DADO DESCRIPTOGRAFADO
+   LER CONTEÚDO DESCRIPTOGRAFADO
+
+   Itens antigos continham texto simples. Se o texto
+   descriptografado não for nosso envelope, ele é exibido
+   como texto antigo.
    ========================================================= */
 
-function showDecryptedData(
-  item,
-  plaintext
-) {
+function parseDecryptedPayload(plaintext) {
+    try {
+        const parsed = JSON.parse(plaintext);
 
-  const modal =
-    document.createElement("div");
+        if (
+            parsed &&
+            parsed.marker === "Origon58Payload" &&
+            parsed.version === 1
+        ) {
+            return parsed;
+        }
+    } catch (_) {
+        // Texto antigo, sem envelope JSON.
+    }
 
-  modal.className =
-    "modal";
-
-
-  const box =
-    document.createElement("div");
-
-  box.className =
-    "modal-box";
-
-
-  const eyebrow =
-    document.createElement("span");
-
-  eyebrow.className =
-    "eyebrow";
-
-  eyebrow.textContent =
-    "CONTEÚDO DESCRIPTOGRAFADO";
-
-
-  const title =
-    document.createElement("h2");
-
-  title.textContent =
-    item.title ||
-    "Dado";
-
-
-  const content =
-    document.createElement("div");
-
-  content.className =
-    "result-text";
-
-  content.textContent =
-    plaintext;
-
-
-  const close =
-    document.createElement("button");
-
-  close.type =
-    "button";
-
-  close.className =
-    "secondary-button";
-
-  close.textContent =
-    "FECHAR";
-
-
-  close.addEventListener(
-    "click",
-    () => modal.remove()
-  );
-
-
-  box.appendChild(
-    eyebrow
-  );
-
-  box.appendChild(
-    title
-  );
-
-  box.appendChild(
-    content
-  );
-
-  box.appendChild(
-    close
-  );
-
-
-  modal.appendChild(
-    box
-  );
-
-
-  document.body.appendChild(
-    modal
-  );
+    return {
+        marker: "Origon58Payload",
+        version: 1,
+        kind: "text",
+        text: plaintext,
+        photo: null
+    };
 }
 
 
 /* =========================================================
-   SALVAR .ENC
+   MOSTRAR TEXTO E/OU FOTO
+   ========================================================= */
+
+function showDecryptedData(item, plaintext) {
+    const payload = parseDecryptedPayload(plaintext);
+
+    const modal = document.createElement("div");
+    modal.className = "modal";
+
+    const box = document.createElement("div");
+    box.className = "modal-box";
+
+    const eyebrow = document.createElement("span");
+    eyebrow.className = "eyebrow";
+    eyebrow.textContent = "CONTEÚDO DESCRIPTOGRAFADO";
+
+    const title = document.createElement("h2");
+    title.textContent = item.title || "Dado";
+
+    const content = document.createElement("div");
+    content.className = "result-text";
+
+    appendPayloadContent(content, payload);
+
+    const close = createButton("FECHAR", "secondary-button", () => {
+        if (resultPhotoUrl) {
+            URL.revokeObjectURL(resultPhotoUrl);
+            resultPhotoUrl = null;
+        }
+
+        modal.remove();
+    });
+
+    box.append(eyebrow, title, content, close);
+    modal.appendChild(box);
+    document.body.appendChild(modal);
+}
+
+function appendPayloadContent(container, payload) {
+    container.replaceChildren();
+
+    if (payload.text) {
+        const text = document.createElement("p");
+        text.textContent = payload.text;
+        container.appendChild(text);
+    }
+
+    if (payload.photo && payload.photo.dataBase64) {
+        const image = document.createElement("img");
+        image.alt = payload.photo.name || "Foto descriptografada";
+        image.className = "decrypted-photo";
+
+        const bytes = base64ToBytes(payload.photo.dataBase64);
+        const blob = new Blob([bytes], {
+            type: payload.photo.mimeType || "image/jpeg"
+        });
+
+        if (resultPhotoUrl) {
+            URL.revokeObjectURL(resultPhotoUrl);
+        }
+
+        resultPhotoUrl = URL.createObjectURL(blob);
+        image.src = resultPhotoUrl;
+
+        container.appendChild(image);
+
+        if (payload.photo.name) {
+            const name = document.createElement("p");
+            name.className = "panel-description";
+            name.textContent = payload.photo.name;
+            container.appendChild(name);
+        }
+    }
+}
+
+
+/* =========================================================
+   EXPORTAR ARQUIVO .ENC
    ========================================================= */
 
 async function saveVaultItemAsEnc(index) {
+    const item = currentVaultData[index];
+    if (!item) return;
 
-  const item =
-    currentVaultData[index];
+    try {
+        const content = JSON.stringify(item, null, 2);
 
-
-  if (!item) {
-    return;
-  }
-
-
-  try {
-
-    const content =
-      JSON.stringify(
-        item,
-        null,
-        2
-      );
-
-
-    const blob =
-      new Blob(
-        [content],
-        {
-          type:
-            "application/octet-stream"
-        }
-      );
-
-
-    const fileName =
-      `origon58-${item.id}.enc`;
-
-
-    if (
-      "showSaveFilePicker" in window
-    ) {
-
-      const handle =
-        await window.showSaveFilePicker({
-
-          suggestedName:
-            fileName,
-
-          types: [
-
-            {
-              description:
-                "Arquivo criptografado Origon58",
-
-              accept: {
-
-                "application/octet-stream":
-                  [".enc"]
-
-              }
-            }
-
-          ]
+        const blob = new Blob([content], {
+            type: "application/octet-stream"
         });
 
+        const fileName = `origon58-${item.id}.enc`;
 
-      const writable =
-        await handle.createWritable();
+        if ("showSaveFilePicker" in window) {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: fileName,
+                types: [{
+                    description: "Arquivo criptografado Origon58",
+                    accept: {
+                        "application/octet-stream": [".enc"]
+                    }
+                }]
+            });
 
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
 
-      await writable.write(
-        blob
-      );
+            window.alert("Arquivo .enc salvo com sucesso! 💾");
+            return;
+        }
 
-      await writable.close();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
 
+        link.href = url;
+        link.download = fileName;
 
-      window.alert(
-        "Arquivo .enc salvo com sucesso! 💾"
-      );
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
 
-      return;
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+        window.alert("Arquivo .enc criado com sucesso! 💾");
+    } catch (error) {
+        if (error && error.name === "AbortError") return;
+
+        console.error("Erro ao salvar .enc:", error);
+        window.alert("Não foi possível salvar o arquivo .enc.");
     }
-
-
-    const url =
-      URL.createObjectURL(
-        blob
-      );
-
-
-    const link =
-      document.createElement("a");
-
-    link.href =
-      url;
-
-    link.download =
-      fileName;
-
-    document.body.appendChild(
-      link
-    );
-
-    link.click();
-
-    link.remove();
-
-    URL.revokeObjectURL(
-      url
-    );
-
-
-    window.alert(
-      "Arquivo .enc criado com sucesso! 💾"
-    );
-
-
-  } catch (error) {
-
-    if (
-      error.name ===
-      "AbortError"
-    ) {
-
-      return;
-    }
-
-
-    console.error(
-      "Erro ao salvar .enc:",
-      error
-    );
-
-
-    window.alert(
-      "Não foi possível salvar o arquivo .enc."
-    );
-  }
 }
 
 
@@ -1893,50 +1144,22 @@ async function saveVaultItemAsEnc(index) {
    ========================================================= */
 
 async function deleteVaultItem(index) {
+    const item = currentVaultData[index];
+    if (!item) return;
 
-  const item =
-    currentVaultData[index];
+    if (!window.confirm("Excluir este dado do cofre?")) return;
 
+    const removed = currentVaultData.splice(index, 1)[0];
 
-  if (!item) {
-    return;
-  }
+    try {
+        await saveEncryptedVault();
+        renderVault();
+    } catch (error) {
+        currentVaultData.splice(index, 0, removed);
 
-
-  const confirmed =
-    window.confirm(
-      "Excluir este dado do cofre?"
-    );
-
-
-  if (!confirmed) {
-    return;
-  }
-
-
-  currentVaultData.splice(
-    index,
-    1
-  );
-
-
-  try {
-
-    await saveEncryptedVault();
-
-    renderVault();
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao excluir dado:",
-      error
-    );
-
-    window.alert(
-      "Não foi possível atualizar o cofre."
-    );
-  }
+        console.error("Erro ao excluir dado:", error);
+        window.alert("Não foi possível atualizar o cofre.");
+    }
 }
 
 
@@ -1945,176 +1168,81 @@ async function deleteVaultItem(index) {
    ========================================================= */
 
 function openClearVaultModal() {
-
-  clearVaultPassword.value = "";
-  clearVaultPasswordConfirm.value = "";
-
-  clearMessage(
-    clearVaultMessage
-  );
-
-  clearVaultModal.classList.remove(
-    "hidden"
-  );
+    clearVaultPassword.value = "";
+    clearVaultPasswordConfirm.value = "";
+    clearMessage(clearVaultMessage);
+    clearVaultModal.classList.remove("hidden");
 }
-
 
 function closeClearVaultModal() {
-
-  clearVaultModal.classList.add(
-    "hidden"
-  );
-
-  clearVaultPassword.value = "";
-  clearVaultPasswordConfirm.value = "";
-
-  clearMessage(
-    clearVaultMessage
-  );
+    clearVaultModal.classList.add("hidden");
+    clearVaultPassword.value = "";
+    clearVaultPasswordConfirm.value = "";
+    clearMessage(clearVaultMessage);
 }
-
 
 async function handleClearVault() {
+    clearMessage(clearVaultMessage);
 
-  clearMessage(
-    clearVaultMessage
-  );
+    const password = clearVaultPassword.value;
+    const confirmation = clearVaultPasswordConfirm.value;
 
+    if (!password) {
+        setMessage(clearVaultMessage, "Informe uma senha.", "error");
+        return;
+    }
 
-  const password =
-    clearVaultPassword.value;
+    if (password !== confirmation) {
+        setMessage(clearVaultMessage, "As senhas não conferem.", "error");
+        return;
+    }
 
-  const passwordConfirm =
-    clearVaultPasswordConfirm.value;
+    const config = loadConfig();
 
+    if (!config) {
+        setMessage(clearVaultMessage, "Configuração não encontrada.", "error");
+        return;
+    }
 
-  if (!password) {
+    try {
+        const valid = await verifyAnyAccessPassword(password, config);
 
-    setMessage(
-      clearVaultMessage,
-      "Informe uma senha.",
-      "error"
-    );
+        if (!valid) {
+            setMessage(clearVaultMessage, "Senha de limpeza incorreta.", "error");
+            return;
+        }
 
-    return;
-  }
+        if (!window.confirm("Tem certeza? Todos os dados do cofre serão apagados.")) {
+            return;
+        }
 
+        const previousData = currentVaultData;
+        currentVaultData = [];
 
-  if (
-    password !== passwordConfirm
-  ) {
+        try {
+            await saveEncryptedVault();
+        } catch (error) {
+            currentVaultData = previousData;
+            throw error;
+        }
 
-    setMessage(
-      clearVaultMessage,
-      "As senhas não conferem.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  const config =
-    loadConfig();
-
-
-  if (!config) {
-
-    setMessage(
-      clearVaultMessage,
-      "Configuração não encontrada.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  const valid =
-    await verifyAnyAccessPassword(
-      password,
-      config
-    );
-
-
-  if (!valid) {
-
-    setMessage(
-      clearVaultMessage,
-      "Senha de limpeza incorreta.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  const confirmed =
-    window.confirm(
-      "Tem certeza? Todos os dados do cofre serão apagados."
-    );
-
-
-  if (!confirmed) {
-    return;
-  }
-
-
-  currentVaultData = [];
-
-
-  try {
-
-    await saveEncryptedVault();
-
-    closeClearVaultModal();
-
-    renderVault();
-
-    window.alert(
-      "Cofre limpo com sucesso."
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao limpar cofre:",
-      error
-    );
-
-    setMessage(
-      clearVaultMessage,
-      "Não foi possível limpar o cofre.",
-      "error"
-    );
-  }
+        closeClearVaultModal();
+        renderVault();
+        window.alert("Cofre limpo com sucesso.");
+    } catch (error) {
+        console.error("Erro ao limpar cofre:", error);
+        setMessage(clearVaultMessage, "Não foi possível limpar o cofre.", "error");
+    }
 }
 
-
-async function verifyAnyAccessPassword(
-  password,
-  config
-) {
-
-  for (
-    const verifier
-    of config.passwordVerifiers
-  ) {
-
-    const valid =
-      await verifyPassword(
-        password,
-        verifier
-      );
-
-
-    if (valid) {
-      return true;
+async function verifyAnyAccessPassword(password, config) {
+    for (const verifier of config.passwordVerifiers) {
+        if (await verifyPassword(password, verifier)) {
+            return true;
+        }
     }
-  }
 
-
-  return false;
+    return false;
 }
 
 
@@ -2123,189 +1251,101 @@ async function verifyAnyAccessPassword(
    ========================================================= */
 
 function clearTemporaryState() {
+    temporaryBackupData = null;
 
-  temporaryBackupData = null;
+    savedDataFile.value = "";
+    savedDataPassword.value = "";
 
+    clearSavedDataResult();
+    clearMessage(decryptSavedMessage);
 
-  savedDataFile.value = "";
+    window.alert("Dados temporários do backup foram excluídos.");
+}
 
-  savedDataPassword.value = "";
+function clearSavedDataResult() {
+    if (resultPhotoUrl) {
+        URL.revokeObjectURL(resultPhotoUrl);
+        resultPhotoUrl = null;
+    }
 
-  savedDataResultText.textContent = "";
-
-  savedDataResult.classList.add(
-    "hidden"
-  );
-
-
-  clearMessage(
-    decryptSavedMessage
-  );
-
-
-  window.alert(
-    "Dados temporários do backup foram excluídos."
-  );
+    savedDataResultText.replaceChildren();
+    savedDataResult.classList.add("hidden");
 }
 
 
 /* =========================================================
-   DESCRIPTOGRAFAR DADO SALVO
+   ABRIR / FECHAR DESCRIPTOGRAFIA DE .ENC
    ========================================================= */
 
 function openDecryptSavedModal() {
+    savedDataFile.value = "";
+    savedDataPassword.value = "";
+    clearSavedDataResult();
+    clearMessage(decryptSavedMessage);
 
-  savedDataFile.value = "";
-
-  savedDataPassword.value = "";
-
-  savedDataResultText.textContent = "";
-
-  savedDataResult.classList.add(
-    "hidden"
-  );
-
-
-  clearMessage(
-    decryptSavedMessage
-  );
-
-
-  decryptSavedModal.classList.remove(
-    "hidden"
-  );
+    decryptSavedModal.classList.remove("hidden");
 }
-
 
 function closeDecryptSavedModal() {
-
-  decryptSavedModal.classList.add(
-    "hidden"
-  );
-
-
-  savedDataFile.value = "";
-
-  savedDataPassword.value = "";
-
-  savedDataResultText.textContent = "";
-
-  savedDataResult.classList.add(
-    "hidden"
-  );
-
-
-  clearMessage(
-    decryptSavedMessage
-  );
+    decryptSavedModal.classList.add("hidden");
+    savedDataFile.value = "";
+    savedDataPassword.value = "";
+    clearSavedDataResult();
+    clearMessage(decryptSavedMessage);
 }
 
 
+/* =========================================================
+   DESCRIPTOGRAFAR ARQUIVO .ENC
+   ========================================================= */
+
 async function handleDecryptSaved() {
+    clearMessage(decryptSavedMessage);
 
-  clearMessage(
-    decryptSavedMessage
-  );
+    const file = savedDataFile.files[0];
+    const password = savedDataPassword.value;
 
+    if (!file || !file.name.toLowerCase().endsWith(".enc")) {
+        setMessage(decryptSavedMessage, "Selecione um arquivo .enc.", "error");
+        return;
+    }
 
-  const file =
-    savedDataFile.files[0];
+    if (!password) {
+        setMessage(decryptSavedMessage, "Informe a senha deste dado.", "error");
+        return;
+    }
 
-  const password =
-    savedDataPassword.value;
+    confirmDecryptSavedButton.disabled = true;
 
+    try {
+        const item = JSON.parse(await file.text());
 
-  if (!file) {
+        const plaintext = await decryptIndividualItem(item, password);
+        const payload = parseDecryptedPayload(plaintext);
 
-    setMessage(
-      decryptSavedMessage,
-      "Selecione um arquivo .enc.",
-      "error"
-    );
+        clearSavedDataResult();
+        appendPayloadContent(savedDataResultText, payload);
 
-    return;
-  }
+        savedDataResult.classList.remove("hidden");
 
+        setMessage(
+            decryptSavedMessage,
+            "Dado descriptografado com sucesso!",
+            "success"
+        );
+    } catch (error) {
+        console.error("Erro ao descriptografar .enc:", error);
 
-  if (!file.name.toLowerCase().endsWith(".enc")) {
+        clearSavedDataResult();
 
-    setMessage(
-      decryptSavedMessage,
-      "Selecione um arquivo .enc.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  if (!password) {
-
-    setMessage(
-      decryptSavedMessage,
-      "Informe a senha deste dado.",
-      "error"
-    );
-
-    return;
-  }
-
-
-  try {
-
-    const text =
-      await file.text();
-
-
-    const item =
-      JSON.parse(text);
-
-
-    const plaintext =
-      await decryptIndividualItem(
-        item,
-        password
-      );
-
-
-    savedDataResultText.textContent =
-      plaintext;
-
-
-    savedDataResult.classList.remove(
-      "hidden"
-    );
-
-
-    setMessage(
-      decryptSavedMessage,
-      "Dado descriptografado com sucesso!",
-      "success"
-    );
-
-
-  } catch (error) {
-
-    console.error(
-      "Erro ao descriptografar .enc:",
-      error
-    );
-
-
-    savedDataResultText.textContent =
-      "";
-
-    savedDataResult.classList.add(
-      "hidden"
-    );
-
-
-    setMessage(
-      decryptSavedMessage,
-      "Senha incorreta ou arquivo .enc inválido.",
-      "error"
-    );
-  }
+        setMessage(
+            decryptSavedMessage,
+            "Senha incorreta ou arquivo .enc inválido.",
+            "error"
+        );
+    } finally {
+        confirmDecryptSavedButton.disabled = false;
+    }
 }
 
 
@@ -2314,16 +1354,17 @@ async function handleDecryptSaved() {
    ========================================================= */
 
 function lockVault() {
+    currentVaultKey = null;
+    currentVaultSalt = null;
+    currentVaultData = [];
 
-  currentVaultKey = null;
-  currentVaultSalt = null;
-  currentVaultData = [];
+    resetAddDataForm();
+    closeClearVaultModal();
+    closeDecryptSavedModal();
 
-  loginForm.reset();
-
-  hideAllScreens();
-
-  showScreen(loginScreen);
+    loginForm.reset();
+    hideAllScreens();
+    showScreen(loginScreen);
 }
 
 
@@ -2331,41 +1372,22 @@ function lockVault() {
    MENSAGENS
    ========================================================= */
 
-function setMessage(
-  element,
-  text,
-  type
-) {
+function setMessage(element, text, type) {
+    if (!element) return;
 
-  element.textContent =
-    text;
+    element.textContent = text;
+    element.classList.remove("success", "error");
 
-
-  element.classList.remove(
-    "success",
-    "error"
-  );
-
-
-  if (type) {
-
-    element.classList.add(
-      type
-    );
-  }
+    if (type) {
+        element.classList.add(type);
+    }
 }
 
+function clearMessage(element) {
+    if (!element) return;
 
-function clearMessage(
-  element
-) {
-
-  element.textContent = "";
-
-  element.classList.remove(
-    "success",
-    "error"
-  );
+    element.textContent = "";
+    element.classList.remove("success", "error");
 }
 
 
@@ -2374,128 +1396,46 @@ function clearMessage(
    ========================================================= */
 
 function createRandomId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
 
-  const bytes =
-    crypto.getRandomValues(
-      new Uint8Array(6)
-    );
-
-
-  return Array.from(
-    bytes,
-    byte =>
-      byte.toString(16).padStart(2, "0")
-  ).join("");
+    return Array.from(
+        bytes,
+        byte => byte.toString(16).padStart(2, "0")
+    ).join("");
 }
 
+function bytesToBase64(bytes) {
+    let binary = "";
+    const chunkSize = 0x8000;
 
-function bytesToBase64(
-  bytes
-) {
-
-  let binary = "";
-
-  const chunkSize = 0x8000;
-
-
-  for (
-    let i = 0;
-    i < bytes.length;
-    i += chunkSize
-  ) {
-
-    binary += String.fromCharCode(
-      ...bytes.subarray(
-        i,
-        Math.min(
-          i + chunkSize,
-          bytes.length
-        )
-      )
-    );
-  }
-
-
-  return btoa(binary);
-}
-
-
-function base64ToBytes(
-  base64
-) {
-
-  const binary =
-    atob(base64);
-
-
-  const bytes =
-    new Uint8Array(
-      binary.length
-    );
-
-
-  for (
-    let i = 0;
-    i < binary.length;
-    i++
-  ) {
-
-    bytes[i] =
-      binary.charCodeAt(i);
-  }
-
-
-  return bytes;
-}
-
-
-function constantTimeEqual(
-  a,
-  b
-) {
-
-  if (
-    a.length !==
-    b.length
-  ) {
-
-    return false;
-  }
-
-
-  let result = 0;
-
-
-  for (
-    let i = 0;
-    i < a.length;
-    i++
-  ) {
-
-    result |=
-      a[i] ^ b[i];
-  }
-
-
-  return result === 0;
-}
-
-
-function disableButtonTemporarily(
-  button
-) {
-
-  if (!button) {
-    return;
-  }
-
-
-  button.disabled = true;
-
-
-  setTimeout(() => {
-
-    button.disabled = false;
-
-  }, 500);
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(
+            ...bytes.subarray(i, Math.min(i + chunkSize, bytes.length))
+        );
     }
+
+    return btoa(binary);
+}
+
+function base64ToBytes(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+
+    return bytes;
+}
+
+function constantTimeEqual(a, b) {
+    if (a.length !== b.length) return false;
+
+    let result = 0;
+
+    for (let i = 0; i < a.length; i++) {
+        result |= a[i] ^ b[i];
+    }
+
+    return result === 0;
+}
