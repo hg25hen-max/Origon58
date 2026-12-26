@@ -209,6 +209,24 @@
     </div>
   </div>
 
+  <!-- DESCRIPTOGRAFAR ITEM DO COFRE -->
+  <div id="decryptItemModal" class="modal hidden">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="decryptItemHeading">
+      <span class="eyebrow">ACESSO PROTEGIDO</span>
+      <h2 id="decryptItemHeading">Descriptografar dado</h2>
+      <p id="decryptItemTitle" class="modal-description">Informe a senha individual deste dado.</p>
+      <div class="field">
+        <label for="decryptItemPassword">Senha do dado</label>
+        <input type="password" id="decryptItemPassword" autocomplete="off" required>
+      </div>
+      <div class="modal-actions">
+        <button id="cancelDecryptItemButton" class="secondary-button" type="button">CANCELAR</button>
+        <button id="confirmDecryptItemButton" class="primary-button" type="button">DESCRIPTOGRAFAR</button>
+      </div>
+      <p id="decryptItemMessage" class="message" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <!-- DESCRIPTOGRAFAR ARQUIVO EXTERNO -->
   <div id="decryptSavedModal" class="modal hidden">
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="decryptSavedTitle">
