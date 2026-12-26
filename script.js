@@ -501,7 +501,7 @@ async function deriveVaultKey(password1, password2, password3, vaultSalt) {
         {
             name: "PBKDF2",
             salt: base64ToBytes(vaultSalt),
-            iterations,
+            iterations: PBKDF2_ITERATIONS,
             hash: "SHA-256"
         },
         material,
@@ -836,14 +836,14 @@ async function handleEncryptNewData() {
             photo
         };
 
-        const encryptedItem = await encryptIndividualItem(
-            JSON.stringify(payload),
-            password
-        );
-
-        encryptedItem.title = photo
+        const itemTitle = photo
             ? (cleanText ? "Foto + texto" : "Foto protegida")
             : "Texto protegido";
+        const encryptedItem = await encryptIndividualItem(
+            JSON.stringify(payload),
+            password,
+            itemTitle
+        );
 
         currentVaultData.push(encryptedItem);
 
@@ -874,9 +874,9 @@ async function handleEncryptNewData() {
    CRIPTOGRAFIA INDIVIDUAL
    ========================================================= */
 
-async function encryptIndividualItem(text, password) {
+async function encryptIndividualItem(text, password, titleLabel = null) {
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    const id = createRandomId(), createdAt = new Date().toISOString(), title = `Dado ${id}`;
+    const id = createRandomId(), createdAt = new Date().toISOString(), title = titleLabel || `Dado ${id}`;
     const kdf = { name: "PBKDF2", hash: "SHA-256", iterations: ITEM_PBKDF2_ITERATIONS, salt: bytesToBase64(salt) };
     const cipher = { name: "AES-GCM", iv: bytesToBase64(iv) };
     const metadata = { format: "Origon58 Secure Item", version: ITEM_VERSION, id, title, createdAt, kdf, cipher };
