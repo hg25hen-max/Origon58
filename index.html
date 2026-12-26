@@ -114,6 +114,14 @@
       </section>
 
       <section class="panel">
+        <div class="panel-header"><div><span class="eyebrow">SEGURANÇA</span><h2>Proteção de sessão</h2></div></div>
+        <div class="field"><label for="idleTimeoutSelect">Bloquear após inatividade</label><select id="idleTimeoutSelect"><option value="1">1 minuto</option><option value="5" selected>5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></div>
+        <p class="panel-description">O cofre será bloqueado ao retornar de uma aba em segundo plano se o período configurado tiver sido ultrapassado.</p>
+        <button id="exportBackupButton" class="secondary-button" type="button">EXPORTAR BACKUP CRIPTOGRAFADO</button>
+        <button id="importBackupButton" class="secondary-button" type="button">RESTAURAR BACKUP</button>
+        <input id="backupFileInput" class="hidden" type="file" accept=".obk,application/octet-stream">
+      </section>
+      <section class="panel">
         <div class="panel-header">
           <div>
             <span class="eyebrow">CONTROLE</span>
