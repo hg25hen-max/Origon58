@@ -263,6 +263,115 @@ function showAppNotice(message, title = "Aviso") {
     createAppDialog({ title, message, confirmLabel: "ENTENDI" });
 }
 
+
+/* =========================================================
+   RESTAURAÇÃO DA SESSÃO NA MESMA ABA (APÓS RECARREGAR)
+   A chave AES é não exportável e fica apenas em IndexedDB.
+   O marcador de sessão fica em sessionStorage e desaparece
+   quando a sessão da aba termina. O bloqueio manual/automático
+   apaga a chave persistida.
+   ========================================================= */
+const SESSION_DB_NAME = "origon58_session_db_v1";
+const SESSION_STORE_NAME = "session";
+const SESSION_MARKER_KEY = "origon58_session_active_v1";
+const SESSION_SCREEN_KEY = "origon58_session_screen_v1";
+
+function openSessionDatabase() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(SESSION_DB_NAME, 1);
+        request.onupgradeneeded = () => {
+            if (!request.result.objectStoreNames.contains(SESSION_STORE_NAME)) {
+                request.result.createObjectStore(SESSION_STORE_NAME);
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Não foi possível abrir o armazenamento temporário da sessão."));
+    });
+}
+async function writeSessionKey(key, salt) {
+    const db = await openSessionDatabase();
+    try {
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(SESSION_STORE_NAME, "readwrite");
+            tx.objectStore(SESSION_STORE_NAME).put({ key, salt, savedAt: Date.now() }, "active");
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error("Falha ao salvar sessão."));
+        });
+    } finally { db.close(); }
+}
+async function readSessionKey() {
+    const db = await openSessionDatabase();
+    try {
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction(SESSION_STORE_NAME, "readonly");
+            const request = tx.objectStore(SESSION_STORE_NAME).get("active");
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = () => reject(request.error);
+        });
+    } finally { db.close(); }
+}
+async function deleteSessionKey() {
+    try {
+        const db = await openSessionDatabase();
+        try {
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(SESSION_STORE_NAME, "readwrite");
+                tx.objectStore(SESSION_STORE_NAME).delete("active");
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error);
+                tx.onabort = () => reject(tx.error || new Error("Falha ao limpar sessão."));
+            });
+        } finally { db.close(); }
+    } catch (error) { console.warn("Não foi possível limpar a chave de sessão:", error); }
+}
+async function persistUnlockedSession(screenName = "vault") {
+    try {
+        await writeSessionKey(currentVaultKey, currentVaultSalt);
+        sessionStorage.setItem(SESSION_MARKER_KEY, "active");
+        sessionStorage.setItem(SESSION_SCREEN_KEY, screenName);
+    } catch (error) {
+        sessionStorage.removeItem(SESSION_MARKER_KEY);
+        sessionStorage.removeItem(SESSION_SCREEN_KEY);
+        await deleteSessionKey();
+        console.warn("A sessão não poderá ser restaurada após recarregar:", error);
+    }
+}
+async function restoreUnlockedSession() {
+    if (sessionStorage.getItem(SESSION_MARKER_KEY) !== "active") {
+        await deleteSessionKey();
+        return false;
+    }
+    try {
+        const saved = await readSessionKey();
+        if (!saved || !saved.key || !saved.salt || Date.now() - saved.savedAt > getIdleTimeoutMs()) {
+            await clearPersistedUnlockedSession();
+            return false;
+        }
+        currentVaultKey = saved.key;
+        currentVaultSalt = saved.salt;
+        await loadEncryptedVault();
+        renderVault();
+        const target = sessionStorage.getItem(SESSION_SCREEN_KEY) === "settings" ? settingsScreen : vaultScreen;
+        showScreen(target);
+        lastActivityAt = Date.now();
+        resetIdleTimer();
+        return true;
+    } catch (error) {
+        console.warn("Não foi possível restaurar a sessão:", error);
+        currentVaultKey = null;
+        currentVaultSalt = null;
+        currentVaultData = [];
+        await clearPersistedUnlockedSession();
+        return false;
+    }
+}
+async function clearPersistedUnlockedSession() {
+    sessionStorage.removeItem(SESSION_MARKER_KEY);
+    sessionStorage.removeItem(SESSION_SCREEN_KEY);
+    await deleteSessionKey();
+}
+
 /* =========================================================
    INICIALIZAÇÃO
    ========================================================= */
@@ -282,7 +391,8 @@ async function initialize() {
         // A presença dos dois pacotes é o critério confiável para reconhecer
         // um cofre criado. A flag auxiliar não pode forçar uma nova configuração.
         if (rawConfig !== null && rawVault !== null) {
-            showScreen(loginScreen);
+            const restored = await restoreUnlockedSession();
+            if (!restored) showScreen(loginScreen);
         } else if (rawConfig !== null || rawVault !== null) {
             forceNewVaultSetup = true;
             showScreen(setupScreen);
@@ -333,7 +443,10 @@ function registerEvents() {
     confirmDecryptSavedButton.addEventListener("click", handleDecryptSaved);
     registerIdleLock();
     settingsButton.addEventListener("click", openSettingsScreen);
-    backToVaultButton.addEventListener("click", () => showScreen(vaultScreen));
+    backToVaultButton.addEventListener("click", () => {
+        sessionStorage.setItem("origon58_session_screen_v1", "vault");
+        showScreen(vaultScreen);
+    });
     idleTimeoutSelect.addEventListener("change", saveIdleTimeoutSetting);
     exportBackupButton.addEventListener("click", exportFullBackup);
     importBackupButton.addEventListener("click", () => backupFileInput.click());
@@ -572,6 +685,7 @@ async function handleLogin(event) {
         currentVaultSalt = config.vaultSalt;
 
         await loadEncryptedVault();
+        await persistUnlockedSession("vault");
 
         loginForm.reset();
         clearMessage(loginMessage);
@@ -1509,6 +1623,7 @@ async function handleDecryptSaved() {
 
 function lockVault() {
     clearTimeout(idleTimer); idleTimer = null;
+    clearPersistedUnlockedSession();
     currentVaultKey = null;
     currentVaultSalt = null;
     currentVaultData = [];
@@ -1630,6 +1745,7 @@ function saveIdleTimeoutSetting() {
 }
 function openSettingsScreen() {
     if (!currentVaultKey) return;
+    sessionStorage.setItem("origon58_session_screen_v1", "settings");
     idleTimeoutSelect.value = String(getIdleTimeoutMs() / 60000);
     if (idleTimeoutStatus) idleTimeoutStatus.textContent = "Tempo atual: " + (getIdleTimeoutMs() / 60000) + ((getIdleTimeoutMs() / 60000) === 1 ? " minuto." : " minutos.");
     showScreen(settingsScreen);
