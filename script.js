@@ -175,10 +175,93 @@ const decryptSavedMessage =
 const savedDataResult = document.getElementById("savedDataResult");
 const savedDataResultText = document.getElementById("savedDataResultText");
 const idleTimeoutSelect = document.getElementById("idleTimeoutSelect");
+const settingsScreen = document.getElementById("settingsScreen");
+const settingsButton = document.getElementById("settingsButton");
+const backToVaultButton = document.getElementById("backToVaultButton");
+const idleTimeoutStatus = document.getElementById("idleTimeoutStatus");
 const exportBackupButton = document.getElementById("exportBackupButton");
 const importBackupButton = document.getElementById("importBackupButton");
 const backupFileInput = document.getElementById("backupFileInput");
 
+
+
+/* =========================================================
+   DIÁLOGOS PRÓPRIOS DO ORIGON58
+   Substituem alert(), confirm() e prompt() do navegador.
+   ========================================================= */
+function createAppDialog({ title, message, inputType = null, confirmLabel = "OK", cancelLabel = "CANCELAR", danger = false, minLength = 0 }) {
+    return new Promise(resolve => {
+        const overlay = document.createElement("div");
+        overlay.className = "modal app-dialog";
+        const box = document.createElement("div");
+        box.className = "modal-box";
+        box.setAttribute("role", "dialog");
+        box.setAttribute("aria-modal", "true");
+        const eyebrow = document.createElement("span");
+        eyebrow.className = "eyebrow";
+        eyebrow.textContent = "ORIGON58";
+        const heading = document.createElement("h2");
+        heading.textContent = title;
+        const description = document.createElement("p");
+        description.className = "modal-description";
+        description.textContent = message;
+        box.append(eyebrow, heading, description);
+        let input = null;
+        if (inputType) {
+            const field = document.createElement("div");
+            field.className = "field";
+            const label = document.createElement("label");
+            label.textContent = inputType === "password" ? "Senha" : "Informação";
+            input = document.createElement("input");
+            input.type = inputType;
+            input.autocomplete = "off";
+            input.minLength = minLength;
+            input.required = true;
+            field.append(label, input);
+            box.append(field);
+        }
+        const actions = document.createElement("div");
+        actions.className = "modal-actions";
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "secondary-button";
+        cancel.textContent = cancelLabel;
+        const confirm = document.createElement("button");
+        confirm.type = "button";
+        confirm.className = danger ? "danger-button" : "primary-button";
+        confirm.textContent = confirmLabel;
+        actions.append(cancel, confirm);
+        box.append(actions);
+        overlay.append(box);
+        document.body.append(overlay);
+        const finish = value => { overlay.remove(); resolve(value); };
+        cancel.addEventListener("click", () => finish(inputType ? null : false));
+        confirm.addEventListener("click", () => {
+            if (input && (!input.value || input.value.length < minLength)) {
+                input.setCustomValidity("Informe pelo menos " + minLength + " caracteres.");
+                input.reportValidity();
+                return;
+            }
+            finish(input ? input.value : true);
+        });
+        overlay.addEventListener("click", event => { if (event.target === overlay) finish(inputType ? null : false); });
+        box.addEventListener("keydown", event => {
+            if (event.key === "Escape") finish(inputType ? null : false);
+            if (event.key === "Enter") confirm.click();
+        });
+        if (input) { input.addEventListener("input", () => input.setCustomValidity("")); setTimeout(() => input.focus(), 30); }
+        else confirm.focus();
+    });
+}
+function confirmApp(message, title = "Confirmar ação", confirmLabel = "CONFIRMAR") {
+    return createAppDialog({ title, message, confirmLabel, danger: true });
+}
+function promptApp(message, title = "Digite a senha", inputType = "password") {
+    return createAppDialog({ title, message, inputType, confirmLabel: "CONTINUAR", minLength: 1 });
+}
+function showAppNotice(message, title = "Aviso") {
+    createAppDialog({ title, message, confirmLabel: "ENTENDI" });
+}
 
 /* =========================================================
    INICIALIZAÇÃO
@@ -249,6 +332,8 @@ function registerEvents() {
     cancelDecryptSavedButton.addEventListener("click", closeDecryptSavedModal);
     confirmDecryptSavedButton.addEventListener("click", handleDecryptSaved);
     registerIdleLock();
+    settingsButton.addEventListener("click", openSettingsScreen);
+    backToVaultButton.addEventListener("click", () => showScreen(vaultScreen));
     idleTimeoutSelect.addEventListener("change", saveIdleTimeoutSetting);
     exportBackupButton.addEventListener("click", exportFullBackup);
     importBackupButton.addEventListener("click", () => backupFileInput.click());
@@ -279,6 +364,7 @@ function hideAllScreens() {
     setupScreen.classList.add("hidden");
     loginScreen.classList.add("hidden");
     vaultScreen.classList.add("hidden");
+    settingsScreen.classList.add("hidden");
 }
 
 function showScreen(screen) {
@@ -351,7 +437,7 @@ async function handleSetup(event) {
         setMessage(setupMessage, "Já existem dados neste navegador. A configuração foi bloqueada para evitar sobrescrita.", "error");
         return;
     }
-    if (hasPreviousVault && !window.confirm("Você está criando um NOVO cofre. O pacote antigo será preservado localmente, mas as novas senhas não abrirão os dados antigos. Deseja continuar?")) {
+    if (hasPreviousVault && !(await confirmApp("Você está criando um NOVO cofre. O pacote antigo será preservado localmente, mas as novas senhas não abrirão os dados antigos. As novas senhas não abrirão os dados antigos. Deseja continuar?", "Criar novo cofre", "CONTINUAR"))) {
         return;
     }
 
@@ -1179,7 +1265,7 @@ async function saveVaultItemAsEnc(index) {
             await writable.write(blob);
             await writable.close();
 
-            window.alert("Arquivo .enc salvo com sucesso! 💾");
+            showAppNotice("Arquivo .enc salvo com sucesso! 💾");
             return;
         }
 
@@ -1195,12 +1281,12 @@ async function saveVaultItemAsEnc(index) {
 
         setTimeout(() => URL.revokeObjectURL(url), 1500);
 
-        window.alert("Arquivo .enc criado com sucesso! 💾");
+        showAppNotice("Arquivo .enc criado com sucesso! 💾");
     } catch (error) {
         if (error && error.name === "AbortError") return;
 
         console.error("Erro ao salvar .enc:", error);
-        window.alert("Não foi possível salvar o arquivo .enc.");
+        showAppNotice("Não foi possível salvar o arquivo .enc.");
     }
 }
 
@@ -1213,7 +1299,7 @@ async function deleteVaultItem(index) {
     const item = currentVaultData[index];
     if (!item) return;
 
-    if (!window.confirm("Excluir este dado do cofre?")) return;
+    if (!(await confirmApp("Deseja realmente excluir este dado do cofre?", "Excluir informação", "EXCLUIR"))) return;
 
     const removed = currentVaultData.splice(index, 1)[0];
 
@@ -1224,7 +1310,7 @@ async function deleteVaultItem(index) {
         currentVaultData.splice(index, 0, removed);
 
         console.error("Erro ao excluir dado:", error);
-        window.alert("Não foi possível atualizar o cofre.");
+        showAppNotice("Não foi possível atualizar o cofre.");
     }
 }
 
@@ -1278,7 +1364,7 @@ async function handleClearVault() {
             return;
         }
 
-        if (!window.confirm("Tem certeza? Todos os dados do cofre serão apagados.")) {
+        if (!(await confirmApp("Tem certeza? Todos os dados do cofre serão apagados.", "Apagar conteúdo do cofre", "APAGAR TUDO"))) {
             return;
         }
 
@@ -1294,7 +1380,7 @@ async function handleClearVault() {
 
         closeClearVaultModal();
         renderVault();
-        window.alert("Cofre limpo com sucesso.");
+        showAppNotice("Cofre limpo com sucesso.");
     } catch (error) {
         console.error("Erro ao limpar cofre:", error);
         setMessage(clearVaultMessage, "Não foi possível limpar o cofre.", "error");
@@ -1325,7 +1411,7 @@ function clearTemporaryState() {
     clearSavedDataResult();
     clearMessage(decryptSavedMessage);
 
-    window.alert("Dados temporários do backup foram excluídos.");
+    showAppNotice("Dados temporários do backup foram excluídos.");
 }
 
 function clearSavedDataResult() {
@@ -1536,11 +1622,21 @@ function getIdleTimeoutMs() {
     try { const n = JSON.parse(localStorage.getItem(SECURITY_SETTINGS_KEY) || "{}").idleMinutes; return allowed.includes(n) ? n * 60000 : 300000; } catch (_) { return 300000; }
 }
 function saveIdleTimeoutSetting() {
-    const idleMinutes = Number(idleTimeoutSelect.value); if (![1, 5, 10, 15, 30].includes(idleMinutes)) return;
-    localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify({ idleMinutes })); resetIdleTimer();
+    const idleMinutes = Number(idleTimeoutSelect.value);
+    if (![1, 5, 10, 15, 30].includes(idleMinutes)) return;
+    localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify({ idleMinutes }));
+    if (idleTimeoutStatus) idleTimeoutStatus.textContent = "Configuração salva: o cofre bloqueará após " + idleMinutes + (idleMinutes === 1 ? " minuto" : " minutos") + " sem atividade.";
+    resetIdleTimer();
+}
+function openSettingsScreen() {
+    if (!currentVaultKey) return;
+    idleTimeoutSelect.value = String(getIdleTimeoutMs() / 60000);
+    if (idleTimeoutStatus) idleTimeoutStatus.textContent = "Tempo atual: " + (getIdleTimeoutMs() / 60000) + ((getIdleTimeoutMs() / 60000) === 1 ? " minuto." : " minutos.");
+    showScreen(settingsScreen);
 }
 function registerIdleLock() {
     idleTimeoutSelect.value = String(getIdleTimeoutMs() / 60000);
+    if (idleTimeoutStatus) idleTimeoutStatus.textContent = "Tempo atual: " + (getIdleTimeoutMs() / 60000) + " minutos.";
     ["pointerdown", "keydown", "touchstart", "click"].forEach(type => document.addEventListener(type, markActivity, { passive: true }));
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) hiddenAt = Date.now();
@@ -1558,8 +1654,10 @@ async function deriveBackupKey(password, salt) {
 }
 async function exportFullBackup() {
     if (!currentVaultKey || !Array.isArray(currentVaultData)) return;
-    const password = window.prompt("Crie uma senha exclusiva para este backup (mínimo 12 caracteres):"); if (!password) return;
-    if (password.length < 12 || password !== window.prompt("Confirme a senha do backup:")) { window.alert("Senha curta ou confirmações diferentes."); return; }
+    const password = await promptApp("Crie uma senha exclusiva para este backup (mínimo 12 caracteres).", "Senha do backup", "password");
+    if (password === null) return;
+    const confirmation = await promptApp("Digite novamente a senha exclusiva do backup.", "Confirmar senha", "password");
+    if (password.length < 12 || password !== confirmation) { showAppNotice("A senha precisa ter pelo menos 12 caracteres e as confirmações devem ser iguais."); return; }
     exportBackupButton.disabled = true; activeOperations++;
     try {
         const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), key = await deriveBackupKey(password, salt);
@@ -1568,17 +1666,18 @@ async function exportFullBackup() {
         const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, TEXT_ENCODER.encode(JSON.stringify(payload)));
         const backup = { format: "Origon58 Full Vault Backup", version: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: BACKUP_PBKDF2_ITERATIONS, salt: bytesToBase64(salt) }, cipher: { name: "AES-GCM", iv: bytesToBase64(iv) }, aadVersion: 1, ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
         const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/octet-stream" });
-        if (backupBlob.size > MAX_BACKUP_FILE_SIZE) { window.alert("O backup ultrapassa o limite de 25 MB para restauração. Exporte os itens em arquivos .ENC individuais."); return; }
+        if (backupBlob.size > MAX_BACKUP_FILE_SIZE) { showAppNotice("O backup ultrapassa o limite de 25 MB para restauração. Exporte os itens em arquivos .ENC individuais."); return; }
         const url = URL.createObjectURL(backupBlob);
         const link = document.createElement("a"); link.href = url; link.download = "origon58-backup.obk"; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-        window.alert("Backup criptografado exportado. Guarde o arquivo e a senha separadamente.");
-    } catch (error) { console.error("Falha no backup:", error); window.alert("Não foi possível criar o backup."); }
+        showAppNotice("Backup criptografado exportado. Guarde o arquivo e a senha separadamente.");
+    } catch (error) { console.error("Falha no backup:", error); showAppNotice("Não foi possível criar o backup."); }
     finally { activeOperations = Math.max(0, activeOperations - 1); exportBackupButton.disabled = false; markActivity(); }
 }
 async function importFullBackup() {
     const file = backupFileInput.files[0]; backupFileInput.value = ""; if (!file) return;
-    if (file.size > MAX_BACKUP_FILE_SIZE) { window.alert("Backup excede 25 MB."); return; }
-    const password = window.prompt("Informe a senha do backup:"); if (!password) return;
+    if (file.size > MAX_BACKUP_FILE_SIZE) { showAppNotice("Backup excede 25 MB."); return; }
+    const password = await promptApp("Informe a senha usada para criptografar este backup.", "Abrir backup", "password");
+    if (password === null || !password) return;
     importBackupButton.disabled = true; activeOperations++;
     try {
         const backup = JSON.parse(await file.text());
@@ -1588,13 +1687,13 @@ async function importFullBackup() {
         const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(backup.cipher.iv), additionalData: aad }, key, base64ToBytes(backup.ciphertext));
         const payload = JSON.parse(TEXT_DECODER.decode(plain));
         if (!payload || payload.format !== "Origon58 Full Vault Backup" || payload.version !== 1 || !Array.isArray(payload.items) || payload.items.length > 10000 || !payload.items.every(isValidEncItem)) throw new Error("Conteúdo inválido.");
-        if (!window.confirm("O backup contém " + payload.items.length + " item(ns) e substituirá o conteúdo atual. Uma cópia local será preservada. Continuar?")) return;
+        if (!(await confirmApp("O backup contém " + payload.items.length + " item(ns) e substituirá o conteúdo atual. Uma cópia local será preservada. Continuar?", "Restaurar backup", "SUBSTITUIR COFRE"))) return;
         const oldRaw = localStorage.getItem(VAULT_KEY), oldData = currentVaultData;
         if (oldRaw !== null) localStorage.setItem(VAULT_KEY + "_recovery_" + Date.now(), oldRaw);
         currentVaultData = payload.items;
         try { await saveEncryptedVault(); await loadEncryptedVault(); renderVault(); }
         catch (error) { currentVaultData = oldData; if (oldRaw === null) localStorage.removeItem(VAULT_KEY); else localStorage.setItem(VAULT_KEY, oldRaw); throw error; }
-        window.alert("Backup restaurado. O pacote anterior foi preservado localmente para reversão.");
-    } catch (error) { console.error("Falha ao importar backup:", error); window.alert("Backup inválido, corrompido ou senha incorreta. O cofre atual não foi alterado."); }
+        showAppNotice("Backup restaurado. O pacote anterior foi preservado localmente para reversão.");
+    } catch (error) { console.error("Falha ao importar backup:", error); showAppNotice("Backup inválido, corrompido ou senha incorreta. O cofre atual não foi alterado."); }
     finally { activeOperations = Math.max(0, activeOperations - 1); importBackupButton.disabled = false; markActivity(); }
 }
