@@ -25,9 +25,14 @@ const VAULT_KEY = "origon58_vault_v6";
 
 const CONFIG_VERSION = 6;
 const VAULT_VERSION = 6;
-const ITEM_VERSION = 5;
-
+const ITEM_VERSION = 6;
+const LEGACY_ITEM_VERSION = 5;
 const PBKDF2_ITERATIONS = 250000;
+const ITEM_PBKDF2_ITERATIONS = 600000;
+const BACKUP_PBKDF2_ITERATIONS = 600000;
+const MAX_ENC_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_BACKUP_FILE_SIZE = 25 * 1024 * 1024;
+const SECURITY_SETTINGS_KEY = "origon58_security_v1";
 const MAX_PHOTO_SIZE = 2 * 1024 * 1024;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -45,6 +50,10 @@ let currentVaultData = [];
 let temporaryBackupData = null;
 let photoPreviewUrl = null;
 let resultPhotoUrl = null;
+let lastActivityAt = Date.now();
+let hiddenAt = null;
+let idleTimer = null;
+let activeOperations = 0;
 
 
 /* =========================================================
@@ -156,6 +165,10 @@ const decryptSavedMessage =
 
 const savedDataResult = document.getElementById("savedDataResult");
 const savedDataResultText = document.getElementById("savedDataResultText");
+const idleTimeoutSelect = document.getElementById("idleTimeoutSelect");
+const exportBackupButton = document.getElementById("exportBackupButton");
+const importBackupButton = document.getElementById("importBackupButton");
+const backupFileInput = document.getElementById("backupFileInput");
 
 
 /* =========================================================
@@ -170,13 +183,11 @@ async function initialize() {
         registerServiceWorker();
         hideAllScreens();
 
+        const rawConfig = localStorage.getItem(CONFIG_KEY);
         const config = loadConfig();
-
-        if (!config) {
-            showScreen(setupScreen);
-        } else {
-            showScreen(loginScreen);
-        }
+        if (!rawConfig) showScreen(setupScreen);
+        else if (!config) { showScreen(loginScreen); setMessage(loginMessage, "A configuração existente está inválida ou corrompida. Não crie um novo acesso; restaure uma cópia de segurança.", "error"); }
+        else showScreen(loginScreen);
     } catch (error) {
         console.error("Erro na inicialização:", error);
         showScreen(loginScreen);
@@ -213,6 +224,11 @@ function registerEvents() {
     decryptSavedButton.addEventListener("click", openDecryptSavedModal);
     cancelDecryptSavedButton.addEventListener("click", closeDecryptSavedModal);
     confirmDecryptSavedButton.addEventListener("click", handleDecryptSaved);
+    registerIdleLock();
+    idleTimeoutSelect.addEventListener("change", saveIdleTimeoutSetting);
+    exportBackupButton.addEventListener("click", exportFullBackup);
+    importBackupButton.addEventListener("click", () => backupFileInput.click());
+    backupFileInput.addEventListener("change", importFullBackup);
 }
 
 
@@ -264,11 +280,12 @@ function loadConfig() {
             config.version !== CONFIG_VERSION ||
             !Array.isArray(config.passwordVerifiers) ||
             config.passwordVerifiers.length !== 3 ||
-            !config.vaultSalt
+            !isValidBase64(config.vaultSalt, 16)
         ) {
             return null;
         }
 
+        if (!config.passwordVerifiers.every(isValidPasswordVerifier)) return null;
         return config;
     } catch (error) {
         console.error("Erro ao carregar configuração:", error);
@@ -301,10 +318,9 @@ async function handleSetup(event) {
         return;
     }
 
-    if (passwords.some(pair => pair[0].length < 4)) {
-        setMessage(setupMessage, "Cada senha precisa ter pelo menos 4 caracteres.", "error");
-        return;
-    }
+    if (passwords.some(pair => pair[0].length < 12)) { setMessage(setupMessage, "Use frases-senha com pelo menos 12 caracteres.", "error"); return; }
+    if (new Set(passwords.map(pair => pair[0])).size !== 3) { setMessage(setupMessage, "Escolha três senhas diferentes.", "error"); return; }
+    if (localStorage.getItem(CONFIG_KEY) !== null || localStorage.getItem(VAULT_KEY) !== null) { setMessage(setupMessage, "Já existem dados neste navegador. Configuração inicial bloqueada para evitar sobrescrita.", "error"); return; }
 
     const button = setupForm.querySelector("button[type='submit']");
     if (button) button.disabled = true;
@@ -338,7 +354,7 @@ async function handleSetup(event) {
         currentVaultData = [];
 
         localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
-        await saveEncryptedVault();
+        try { await saveEncryptedVault(); } catch (saveError) { localStorage.removeItem(CONFIG_KEY); currentVaultKey = null; currentVaultSalt = null; currentVaultData = []; throw saveError; }
 
         setupForm.reset();
         setMessage(setupMessage, "Acesso criado com sucesso.", "success");
@@ -380,7 +396,8 @@ async function handleLogin(event) {
         const config = loadConfig();
 
         if (!config) {
-            showScreen(setupScreen);
+            if (localStorage.getItem(CONFIG_KEY) === null) showScreen(setupScreen);
+            else setMessage(loginMessage, "Configuração inválida ou corrompida. O cofre não será reinicializado automaticamente.", "error");
             return;
         }
 
@@ -412,6 +429,7 @@ async function handleLogin(event) {
         clearMessage(loginMessage);
         renderVault();
         showScreen(vaultScreen);
+        lastActivityAt = Date.now(); resetIdleTimer();
     } catch (error) {
         console.error("Erro no login:", error);
         currentVaultKey = null;
@@ -448,7 +466,7 @@ async function createPasswordVerifier(password) {
 }
 
 async function verifyPassword(password, verifier) {
-    if (!verifier) return false;
+    if (!password || !isValidPasswordVerifier(verifier)) return false;
 
     const derived = await derivePBKDF2Bytes(
         password,
@@ -555,7 +573,10 @@ async function saveEncryptedVault() {
         }
     };
 
-    localStorage.setItem(VAULT_KEY, JSON.stringify(vaultPackage));
+    const serialized = JSON.stringify(vaultPackage);
+    const previous = localStorage.getItem(VAULT_KEY);
+    try { localStorage.setItem(VAULT_KEY, serialized); if (localStorage.getItem(VAULT_KEY) !== serialized) throw new Error("Falha na verificação da gravação."); }
+    catch (error) { try { if (previous === null) localStorage.removeItem(VAULT_KEY); else localStorage.setItem(VAULT_KEY, previous); } catch (restoreError) { console.error("Falha ao restaurar pacote anterior:", restoreError); } throw error; }
 }
 
 
@@ -570,18 +591,11 @@ async function loadEncryptedVault() {
 
     const raw = localStorage.getItem(VAULT_KEY);
 
-    if (!raw) {
-        currentVaultData = [];
-        await saveEncryptedVault();
-        return;
-    }
+    if (!raw) throw new Error("Pacote do cofre ausente. A criação automática de um cofre vazio foi bloqueada.");
 
     const pack = JSON.parse(raw);
 
-    if (
-        pack.format !== "Origon58 Encrypted Vault" ||
-        pack.version !== VAULT_VERSION
-    ) {
+    if (!pack || pack.format !== "Origon58 Encrypted Vault" || pack.version !== VAULT_VERSION || !pack.cipher || pack.cipher.name !== "AES-GCM" || !isValidBase64(pack.cipher.iv, 12) || !isValidBase64(pack.cipher.ciphertext, null, 16)) {
         throw new Error("Formato do cofre inválido.");
     }
 
@@ -599,9 +613,11 @@ async function loadEncryptedVault() {
     if (
         !payload ||
         payload.version !== VAULT_VERSION ||
-        !Array.isArray(payload.items)
+        !Array.isArray(payload.items) ||
+        payload.items.length > 10000 ||
+        !payload.items.every(isValidEncItem)
     ) {
-        throw new Error("Dados do cofre inválidos.");
+        throw new Error("Dados do cofre inválidos ou incompatíveis.");
     }
 
     currentVaultData = payload.items;
@@ -798,6 +814,7 @@ async function handleEncryptNewData() {
     }
 
     encryptDataButton.disabled = true;
+    activeOperations++;
 
     try {
         let photo = null;
@@ -822,14 +839,14 @@ async function handleEncryptNewData() {
             photo
         };
 
-        const encryptedItem = await encryptIndividualItem(
-            JSON.stringify(payload),
-            password
-        );
-
-        encryptedItem.title = photo
+        const itemTitle = photo
             ? (cleanText ? "Foto + texto" : "Foto protegida")
             : "Texto protegido";
+        const encryptedItem = await encryptIndividualItem(
+            JSON.stringify(payload),
+            password,
+            itemTitle
+        );
 
         currentVaultData.push(encryptedItem);
 
@@ -851,6 +868,8 @@ async function handleEncryptNewData() {
 
         setMessage(addDataMessage, message, "error");
     } finally {
+        activeOperations = Math.max(0, activeOperations - 1);
+        markActivity();
         encryptDataButton.disabled = false;
     }
 }
@@ -860,41 +879,18 @@ async function handleEncryptNewData() {
    CRIPTOGRAFIA INDIVIDUAL
    ========================================================= */
 
-async function encryptIndividualItem(text, password) {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-
-    const key = await deriveItemKey(password, salt);
-
-    const ciphertext = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv },
-        key,
-        TEXT_ENCODER.encode(text)
-    );
-
-    const id = createRandomId();
-
-    return {
-        format: "Origon58 Secure Item",
-        version: ITEM_VERSION,
-        id,
-        title: `Dado ${id}`,
-        createdAt: new Date().toISOString(),
-        kdf: {
-            name: "PBKDF2",
-            hash: "SHA-256",
-            iterations: PBKDF2_ITERATIONS,
-            salt: bytesToBase64(salt)
-        },
-        cipher: {
-            name: "AES-GCM",
-            iv: bytesToBase64(iv)
-        },
-        ciphertext: bytesToBase64(new Uint8Array(ciphertext))
-    };
+async function encryptIndividualItem(text, password, titleLabel = null) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const id = createRandomId(), createdAt = new Date().toISOString(), title = titleLabel || `Dado ${id}`;
+    const kdf = { name: "PBKDF2", hash: "SHA-256", iterations: ITEM_PBKDF2_ITERATIONS, salt: bytesToBase64(salt) };
+    const cipher = { name: "AES-GCM", iv: bytesToBase64(iv) };
+    const metadata = { format: "Origon58 Secure Item", version: ITEM_VERSION, id, title, createdAt, kdf, cipher };
+    const key = await deriveItemKey(password, salt, ITEM_PBKDF2_ITERATIONS);
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: TEXT_ENCODER.encode(JSON.stringify(metadata)) }, key, TEXT_ENCODER.encode(text));
+    return { ...metadata, ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
 }
 
-async function deriveItemKey(password, salt) {
+async function deriveItemKey(password, salt, iterations = PBKDF2_ITERATIONS) {
     const material = await crypto.subtle.importKey(
         "raw",
         TEXT_ENCODER.encode(password),
@@ -944,30 +940,13 @@ async function decryptVaultItem(index) {
 }
 
 async function decryptIndividualItem(item, password) {
-    if (
-        !item ||
-        item.format !== "Origon58 Secure Item" ||
-        item.version !== ITEM_VERSION ||
-        !item.kdf ||
-        !item.cipher ||
-        !item.ciphertext
-    ) {
-        throw new Error("Formato de dado inválido.");
-    }
-
-    const salt = base64ToBytes(item.kdf.salt);
-    const iv = base64ToBytes(item.cipher.iv);
-    const ciphertext = base64ToBytes(item.ciphertext);
-
-    const key = await deriveItemKey(password, salt);
-
-    const plaintext = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv },
-        key,
-        ciphertext
-    );
-
-    return TEXT_DECODER.decode(plaintext);
+    if (!isValidEncItem(item)) throw new Error("Formato de dado inválido.");
+    const salt = base64ToBytes(item.kdf.salt), iv = base64ToBytes(item.cipher.iv), ciphertext = base64ToBytes(item.ciphertext);
+    const legacy = item.version === LEGACY_ITEM_VERSION;
+    const key = await deriveItemKey(password, salt, legacy ? PBKDF2_ITERATIONS : ITEM_PBKDF2_ITERATIONS);
+    const params = { name: "AES-GCM", iv };
+    if (!legacy) params.additionalData = TEXT_ENCODER.encode(JSON.stringify({ format: item.format, version: item.version, id: item.id, title: item.title, createdAt: item.createdAt, kdf: item.kdf, cipher: item.cipher }));
+    return TEXT_DECODER.decode(await crypto.subtle.decrypt(params, key, ciphertext));
 }
 
 
@@ -1318,6 +1297,7 @@ async function handleDecryptSaved() {
     confirmDecryptSavedButton.disabled = true;
 
     try {
+        if (file.size > MAX_ENC_FILE_SIZE) throw new Error("Arquivo excede o limite de 10 MB.");
         const item = JSON.parse(await file.text());
 
         const plaintext = await decryptIndividualItem(item, password);
@@ -1344,6 +1324,7 @@ async function handleDecryptSaved() {
             "error"
         );
     } finally {
+        savedDataPassword.value = "";
         confirmDecryptSavedButton.disabled = false;
     }
 }
@@ -1354,6 +1335,7 @@ async function handleDecryptSaved() {
    ========================================================= */
 
 function lockVault() {
+    clearTimeout(idleTimer); idleTimer = null;
     currentVaultKey = null;
     currentVaultSalt = null;
     currentVaultData = [];
@@ -1361,6 +1343,7 @@ function lockVault() {
     resetAddDataForm();
     closeClearVaultModal();
     closeDecryptSavedModal();
+    closeAllDecryptedViews();
 
     loginForm.reset();
     hideAllScreens();
@@ -1438,4 +1421,93 @@ function constantTimeEqual(a, b) {
     }
 
     return result === 0;
+}
+
+
+function isValidBase64(value, exactLength = null, minLength = 0) {
+    if (typeof value !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false;
+    try { const n = atob(value).length; return (exactLength === null || n === exactLength) && n >= minLength; } catch (_) { return false; }
+}
+function isValidPasswordVerifier(v) {
+    return !!v && v.algorithm === "PBKDF2" && v.hash === "SHA-256" && Number.isInteger(v.iterations) && v.iterations >= 100000 && v.iterations <= 1000000 && isValidBase64(v.salt, 16) && isValidBase64(v.verifier, 32);
+}
+function isValidEncItem(item) {
+    if (!item || typeof item !== "object" || item.format !== "Origon58 Secure Item" || ![LEGACY_ITEM_VERSION, ITEM_VERSION].includes(item.version) ||
+        typeof item.id !== "string" || !/^[a-f0-9]{12}$/i.test(item.id) || typeof item.title !== "string" || item.title.length > 200 ||
+        typeof item.createdAt !== "string" || Number.isNaN(Date.parse(item.createdAt)) || !item.kdf || item.kdf.name !== "PBKDF2" || item.kdf.hash !== "SHA-256" ||
+        item.kdf.iterations !== (item.version === LEGACY_ITEM_VERSION ? PBKDF2_ITERATIONS : ITEM_PBKDF2_ITERATIONS) || !isValidBase64(item.kdf.salt, 16) ||
+        !item.cipher || item.cipher.name !== "AES-GCM" || !isValidBase64(item.cipher.iv, 12) || !isValidBase64(item.ciphertext, null, 16)) return false;
+    return true;
+}
+function closeAllDecryptedViews() {
+    document.querySelectorAll("body > .modal").forEach(node => node.remove());
+    if (resultPhotoUrl) { URL.revokeObjectURL(resultPhotoUrl); resultPhotoUrl = null; }
+    if (photoPreviewUrl) { URL.revokeObjectURL(photoPreviewUrl); photoPreviewUrl = null; }
+}
+function getIdleTimeoutMs() {
+    const allowed = [1, 5, 10, 15, 30];
+    try { const n = JSON.parse(localStorage.getItem(SECURITY_SETTINGS_KEY) || "{}").idleMinutes; return allowed.includes(n) ? n * 60000 : 300000; } catch (_) { return 300000; }
+}
+function saveIdleTimeoutSetting() {
+    const idleMinutes = Number(idleTimeoutSelect.value); if (![1, 5, 10, 15, 30].includes(idleMinutes)) return;
+    localStorage.setItem(SECURITY_SETTINGS_KEY, JSON.stringify({ idleMinutes })); resetIdleTimer();
+}
+function registerIdleLock() {
+    idleTimeoutSelect.value = String(getIdleTimeoutMs() / 60000);
+    ["pointerdown", "keydown", "touchstart", "click"].forEach(type => document.addEventListener(type, markActivity, { passive: true }));
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) hiddenAt = Date.now();
+        else { const elapsed = hiddenAt === null ? 0 : Date.now() - hiddenAt; hiddenAt = null; if (currentVaultKey && elapsed >= getIdleTimeoutMs()) lockVault(); else resetIdleTimer(); }
+    });
+}
+function markActivity() { if (!currentVaultKey || document.hidden) return; lastActivityAt = Date.now(); resetIdleTimer(); }
+function resetIdleTimer() {
+    clearTimeout(idleTimer); if (!currentVaultKey) return;
+    idleTimer = setTimeout(() => { if (activeOperations > 0) { lastActivityAt = Date.now(); resetIdleTimer(); return; } if (currentVaultKey) lockVault(); }, Math.max(0, getIdleTimeoutMs() - (Date.now() - lastActivityAt)));
+}
+async function deriveBackupKey(password, salt) {
+    const material = await crypto.subtle.importKey("raw", TEXT_ENCODER.encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: BACKUP_PBKDF2_ITERATIONS, hash: "SHA-256" }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function exportFullBackup() {
+    if (!currentVaultKey || !Array.isArray(currentVaultData)) return;
+    const password = window.prompt("Crie uma senha exclusiva para este backup (mínimo 12 caracteres):"); if (!password) return;
+    if (password.length < 12 || password !== window.prompt("Confirme a senha do backup:")) { window.alert("Senha curta ou confirmações diferentes."); return; }
+    exportBackupButton.disabled = true; activeOperations++;
+    try {
+        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), key = await deriveBackupKey(password, salt);
+        const aad = TEXT_ENCODER.encode(JSON.stringify({ format: "Origon58 Full Vault Backup", version: 1, kdf: "PBKDF2-SHA-256", iterations: BACKUP_PBKDF2_ITERATIONS, cipher: "AES-256-GCM" }));
+        const payload = { format: "Origon58 Full Vault Backup", version: 1, createdAt: new Date().toISOString(), items: currentVaultData };
+        const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, TEXT_ENCODER.encode(JSON.stringify(payload)));
+        const backup = { format: "Origon58 Full Vault Backup", version: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: BACKUP_PBKDF2_ITERATIONS, salt: bytesToBase64(salt) }, cipher: { name: "AES-GCM", iv: bytesToBase64(iv) }, aadVersion: 1, ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
+        const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/octet-stream" });
+        if (backupBlob.size > MAX_BACKUP_FILE_SIZE) { window.alert("O backup ultrapassa o limite de 25 MB para restauração. Exporte os itens em arquivos .ENC individuais."); return; }
+        const url = URL.createObjectURL(backupBlob);
+        const link = document.createElement("a"); link.href = url; link.download = "origon58-backup.obk"; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+        window.alert("Backup criptografado exportado. Guarde o arquivo e a senha separadamente.");
+    } catch (error) { console.error("Falha no backup:", error); window.alert("Não foi possível criar o backup."); }
+    finally { activeOperations = Math.max(0, activeOperations - 1); exportBackupButton.disabled = false; markActivity(); }
+}
+async function importFullBackup() {
+    const file = backupFileInput.files[0]; backupFileInput.value = ""; if (!file) return;
+    if (file.size > MAX_BACKUP_FILE_SIZE) { window.alert("Backup excede 25 MB."); return; }
+    const password = window.prompt("Informe a senha do backup:"); if (!password) return;
+    importBackupButton.disabled = true; activeOperations++;
+    try {
+        const backup = JSON.parse(await file.text());
+        if (!backup || backup.format !== "Origon58 Full Vault Backup" || backup.version !== 1 || backup.aadVersion !== 1 || !backup.kdf || backup.kdf.name !== "PBKDF2" || backup.kdf.hash !== "SHA-256" || backup.kdf.iterations !== BACKUP_PBKDF2_ITERATIONS || !isValidBase64(backup.kdf.salt, 16) || !backup.cipher || backup.cipher.name !== "AES-GCM" || !isValidBase64(backup.cipher.iv, 12) || !isValidBase64(backup.ciphertext, null, 16)) throw new Error("Estrutura inválida.");
+        const key = await deriveBackupKey(password, base64ToBytes(backup.kdf.salt));
+        const aad = TEXT_ENCODER.encode(JSON.stringify({ format: "Origon58 Full Vault Backup", version: 1, kdf: "PBKDF2-SHA-256", iterations: BACKUP_PBKDF2_ITERATIONS, cipher: "AES-256-GCM" }));
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(backup.cipher.iv), additionalData: aad }, key, base64ToBytes(backup.ciphertext));
+        const payload = JSON.parse(TEXT_DECODER.decode(plain));
+        if (!payload || payload.format !== "Origon58 Full Vault Backup" || payload.version !== 1 || !Array.isArray(payload.items) || payload.items.length > 10000 || !payload.items.every(isValidEncItem)) throw new Error("Conteúdo inválido.");
+        if (!window.confirm("O backup contém " + payload.items.length + " item(ns) e substituirá o conteúdo atual. Uma cópia local será preservada. Continuar?")) return;
+        const oldRaw = localStorage.getItem(VAULT_KEY), oldData = currentVaultData;
+        if (oldRaw !== null) localStorage.setItem(VAULT_KEY + "_recovery_" + Date.now(), oldRaw);
+        currentVaultData = payload.items;
+        try { await saveEncryptedVault(); await loadEncryptedVault(); renderVault(); }
+        catch (error) { currentVaultData = oldData; if (oldRaw === null) localStorage.removeItem(VAULT_KEY); else localStorage.setItem(VAULT_KEY, oldRaw); throw error; }
+        window.alert("Backup restaurado. O pacote anterior foi preservado localmente para reversão.");
+    } catch (error) { console.error("Falha ao importar backup:", error); window.alert("Backup inválido, corrompido ou senha incorreta. O cofre atual não foi alterado."); }
+    finally { activeOperations = Math.max(0, activeOperations - 1); importBackupButton.disabled = false; markActivity(); }
 }
