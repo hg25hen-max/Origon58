@@ -46,6 +46,7 @@ const TEXT_DECODER = new TextDecoder();
 let currentVaultKey = null;
 let currentVaultSalt = null;
 let currentVaultData = [];
+let forceNewVaultSetup = false;
 
 let temporaryBackupData = null;
 let photoPreviewUrl = null;
@@ -184,10 +185,14 @@ async function initialize() {
         hideAllScreens();
 
         const rawConfig = localStorage.getItem(CONFIG_KEY);
-        const config = loadConfig();
-        if (!rawConfig) showScreen(setupScreen);
-        else if (!config) { showScreen(loginScreen); setMessage(loginMessage, "A configuração existente está inválida ou corrompida. Não crie um novo acesso; restaure uma cópia de segurança.", "error"); }
-        else showScreen(loginScreen);
+        const rawVault = localStorage.getItem(VAULT_KEY);
+        if (rawConfig !== null || rawVault !== null) {
+            forceNewVaultSetup = true;
+            showScreen(setupScreen);
+            setMessage(setupMessage, "Nova configuração solicitada. O pacote antigo será preservado localmente como recuperação, mas não poderá ser aberto com as novas senhas.", "error");
+        } else {
+            showScreen(setupScreen);
+        }
     } catch (error) {
         console.error("Erro na inicialização:", error);
         showScreen(loginScreen);
@@ -320,7 +325,31 @@ async function handleSetup(event) {
 
     if (passwords.some(pair => pair[0].length < 12)) { setMessage(setupMessage, "Use frases-senha com pelo menos 12 caracteres.", "error"); return; }
     if (new Set(passwords.map(pair => pair[0])).size !== 3) { setMessage(setupMessage, "Escolha três senhas diferentes.", "error"); return; }
-    if (localStorage.getItem(CONFIG_KEY) !== null || localStorage.getItem(VAULT_KEY) !== null) { setMessage(setupMessage, "Já existem dados neste navegador. Configuração inicial bloqueada para evitar sobrescrita.", "error"); return; }
+    const previousConfig = localStorage.getItem(CONFIG_KEY);
+    const previousVault = localStorage.getItem(VAULT_KEY);
+    const hasPreviousVault = previousConfig !== null || previousVault !== null;
+    if (hasPreviousVault && !forceNewVaultSetup) {
+        setMessage(setupMessage, "Já existem dados neste navegador. A configuração foi bloqueada para evitar sobrescrita.", "error");
+        return;
+    }
+    if (hasPreviousVault && !window.confirm("Você está criando um NOVO cofre. O pacote antigo será preservado localmente, mas as novas senhas não abrirão os dados antigos. Deseja continuar?")) {
+        return;
+    }
+
+    let recoveryKey = null;
+    if (hasPreviousVault) {
+        recoveryKey = "origon58_recovery_" + Date.now();
+        try {
+            localStorage.setItem(recoveryKey, JSON.stringify({
+                archivedAt: new Date().toISOString(),
+                config: previousConfig,
+                vault: previousVault
+            }));
+        } catch (archiveError) {
+            setMessage(setupMessage, "Não foi possível preservar o cofre anterior neste navegador. Nenhuma alteração foi feita. Exporte ou libere espaço antes de tentar novamente.", "error");
+            return;
+        }
+    }
 
     const button = setupForm.querySelector("button[type='submit']");
     if (button) button.disabled = true;
@@ -354,7 +383,20 @@ async function handleSetup(event) {
         currentVaultData = [];
 
         localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
-        try { await saveEncryptedVault(); } catch (saveError) { localStorage.removeItem(CONFIG_KEY); currentVaultKey = null; currentVaultSalt = null; currentVaultData = []; throw saveError; }
+        try {
+            await saveEncryptedVault();
+        } catch (saveError) {
+            if (previousConfig === null) localStorage.removeItem(CONFIG_KEY);
+            else localStorage.setItem(CONFIG_KEY, previousConfig);
+            if (previousVault === null) localStorage.removeItem(VAULT_KEY);
+            else localStorage.setItem(VAULT_KEY, previousVault);
+            if (recoveryKey) localStorage.removeItem(recoveryKey);
+            currentVaultKey = null;
+            currentVaultSalt = null;
+            currentVaultData = [];
+            throw saveError;
+        }
+        forceNewVaultSetup = false;
 
         setupForm.reset();
         setMessage(setupMessage, "Acesso criado com sucesso.", "success");
