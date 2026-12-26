@@ -74,3 +74,17 @@ O JavaScript da aplicação deve definir e validar o limite de tamanho das fotos
 ## Projeto
 
 Origon58 Evolução #005 — projeto pessoal de armazenamento local e recuperação de dados criptografados.
+
+
+## Melhorias de segurança — branch security-hardening-2026
+
+- Novos itens usam formato .ENC v6 com AES-256-GCM, PBKDF2/SHA-256 (600.000 iterações) e AAD para autenticar metadados; itens v5 continuam com leitor legado.
+- O pacote do cofre mantém parâmetros anteriores para preservar compatibilidade com dados locais.
+- A configuração inicial exige três frases-senha distintas com pelo menos 12 caracteres.
+- Configuração inválida e pacote do cofre ausente não provocam reinicialização silenciosa.
+- Importação .ENC valida algoritmos, parâmetros e tamanhos; limite de 10 MB.
+- Bloqueio automático configurável após 1, 5, 10, 15 ou 30 minutos.
+- Backup completo .obk v1 cifrado com AES-256-GCM e PBKDF2/SHA-256 (600.000 iterações), validado antes da restauração.
+- A restauração preserva cópia local do pacote anterior e tenta reverter em caso de falha. Essa cópia local não substitui backup externo.
+
+Limitações: bloqueio JavaScript não impede ataques offline e não garante apagamento físico de memória. Testes práticos em dispositivos e navegadores ainda são necessários.
