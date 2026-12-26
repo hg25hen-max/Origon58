@@ -888,19 +888,39 @@ hr {
 }
 
 /* AJUSTES DE NAVEGAÇÃO E CONFIGURAÇÕES */
-.settings-gear {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-  color: var(--text);
-  background: #252525;
-  border: 1px solid #414141;
-  border-radius: 10px;
-  font-size: 21px;
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
-.settings-gear:hover { background: #333; border-color: #666; }
+.settings-gear {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  font-size: 17px;
+  line-height: 1;
+  box-shadow: none;
+}
+.settings-gear:hover,
+.settings-gear:focus-visible {
+  color: var(--text);
+  background: rgba(255,255,255,.08);
+  border: 0;
+}
+.topbar-actions #lockButton {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
 .settings-panel { max-width: 760px; }
 .settings-panel h2 { margin: 8px 0; }
 .settings-status { margin: 12px 0 0; color: #a9f2bd; font-size: 13px; }
